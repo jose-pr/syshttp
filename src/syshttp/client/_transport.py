@@ -18,7 +18,7 @@ import proxylib
 from .. import proxy as _proxy
 from ..env import HTTPEnv
 from ..exceptions import NegotiationError
-from ..negotiate import NEGOTIATE_PLAIN_HTTP, Negotiate, NegotiateSettings, is_loopback
+from ..negotiate import NEGOTIATE_PLAIN_HTTP, Credentials, Negotiate, NegotiateSettings, is_loopback
 from . import _handshake, _pool, _route
 from ._body import prepare_body
 from ._context import TLSChoice
@@ -489,7 +489,12 @@ class HTTPTransport:
         line = f"http://{wire.authority}{wire.path}" if route.proxy is not None and wire.scheme == "http" else wire.path
         sent = self._headers(route, pairs, names, payload)
         try:
-            response = self._roundtrip(http, method, line, payload, sent)
+            first, started = self._preemptive(route, names, payload, sent)
+        except BaseException:
+            self._pool.discard(connection)
+            raise
+        try:
+            response = self._roundtrip(http, method, line, payload, first)
         except (OSError, _client.HTTPException) as error:
             self._pool.discard(connection)
             if reused and _dropped(error):
@@ -498,9 +503,19 @@ class HTTPTransport:
         except BaseException:
             self._pool.discard(connection)
             raise
+        if started is not None and response.status != 401:
+            try:
+                where = "the server %s:%d" % (route.wire.host, route.wire.port)
+                _handshake.finish_preemptive(
+                    started, response.getheaders(), response.status, where, self._negotiate.settings().max_token
+                )
+            except BaseException:
+                response.close()
+                self._pool.discard(connection)
+                raise
         if response.status in (401, 407):
             try:
-                response = self._authenticated(http, route, method, line, payload, sent, names, response)
+                response = self._authenticated(http, route, method, line, payload, sent, names, response, started)
             except (OSError, _client.HTTPException) as error:
                 self._pool.discard(connection)
                 raise _failure(error) from None
@@ -518,11 +533,61 @@ class HTTPTransport:
 
     # -- Negotiate and NTLM
 
-    def _applies(self, route: _Route, names, payload: _Payload, response, proxy: bool) -> "NegotiateSettings | None":
-        """The settings when `response`, a 401 (or a 407 when `proxy`), is a
-        challenge this transport answers, else `None`: the request chose its
-        own credential, the route has none to answer for, the policy does not
-        name the host, or the request cannot be sent again."""
+    def _preemptive(self, route: _Route, names, payload: _Payload, sent: "dict[str, str]"):
+        """`(headers, context)` for a first request that carries its
+        ``Negotiate`` token: `sent` with the ``Authorization`` and the
+        context that made it; `(sent, None)` when the policy does not ask for
+        it, names no host here, has no identity for it, the request chose its
+        own credential, cannot be sent again, or the host is plain http that
+        is not allowed."""
+        if route.gateway is not None or "authorization" in names or not payload.repeatable:
+            return sent, None
+        host = route.wire.host
+        if not self._negotiate.wants(host):
+            return sent, None
+        settings = self._negotiate.settings()
+        if not settings.preemptive:
+            return sent, None
+        if route.wire.scheme == "http" and not is_loopback(host) and not settings.plain_http:
+            return sent, None
+        credentials = self._negotiate.credentials(host)
+        if credentials is None:
+            return sent, None
+        where = "the server %s:%d" % (host, route.wire.port)
+        made = _handshake.preemptive(self._negotiate, settings, host, credentials, where)
+        if made is None:
+            return sent, None
+        self._check_plain(settings, host, route.wire.scheme, False)
+        self._note_logon(credentials, host, False)
+        headers = dict(sent)
+        headers["Authorization"] = made[1]
+        if "connection" not in names:
+            headers["Connection"] = "keep-alive"
+        return headers, made[0]
+
+    def _note_logon(self, credentials: "Credentials", host: str, proxy: bool) -> None:
+        """Logs once for each host that the logon identity goes to a host only
+        ``*`` allows, as a weakening."""
+        if credentials.weakened is None:
+            return
+        key = ("logon-proxy" if proxy else "logon-server", host)
+        with self._weakened_lock:
+            first = key not in self._weakened
+            self._weakened.add(key)
+        if first:
+            _log.warning(
+                "weakened: the logon identity is released to the %s %s (%s)",
+                "proxy" if proxy else "server",
+                host,
+                credentials.weakened,
+            )
+
+    def _applies(self, route: _Route, names, payload: _Payload, response, proxy: bool):
+        """`(settings, credentials)` when `response`, a 401 (or a 407 when
+        `proxy`), is a challenge this transport answers, else `None`: the
+        request chose its own credential, the route has none to answer for,
+        the policy does not name the host or has no identity for it, or the
+        request cannot be sent again."""
         owner = route.proxy if proxy else None
         if route.gateway is not None or (proxy and owner is None):
             return None
@@ -537,9 +602,14 @@ class HTTPTransport:
             return None
         if not payload.repeatable:
             return None
+        credentials = self._negotiate.credentials(host, proxy=proxy)
+        if credentials is None:
+            _log.debug("not answering the Negotiate challenge of %s: no identity may be used for it", host)
+            return None
         settings = self._negotiate.settings()
         self._check_plain(settings, host, owner.scheme if owner is not None else route.wire.scheme, owner is not None)
-        return settings
+        self._note_logon(credentials, host, owner is not None)
+        return settings, credentials
 
     def _check_plain(self, settings: NegotiateSettings, host: str, scheme: str, proxy: bool) -> None:
         """Refuses a handshake over plain http to a host that is not loopback
@@ -578,17 +648,20 @@ class HTTPTransport:
             raise NegotiationError("%s sent a challenge body over %d bytes" % (where, _DRAIN))
         response.close()
 
-    def _authenticated(self, http, route: _Route, method, line, payload, sent, names, response):
+    def _authenticated(self, http, route: _Route, method, line, payload, sent, names, response, started=None):
         """`response`, or when it is a challenge that is answered, the reply
         that follows the answer, on the same connection. A proxy's challenge
-        comes before a server's; each is answered once."""
+        comes before a server's; each is answered once. `started` is the
+        context of a preemptive first leg, taken up when the server's
+        challenge answers it."""
         done: "set[int]" = set()
         while response.status in (401, 407) and response.status not in done:
             done.add(response.status)
             proxy = response.status == 407
-            settings = self._applies(route, names, payload, response, proxy)
-            if settings is None:
+            applies = self._applies(route, names, payload, response, proxy)
+            if applies is None:
                 break
+            settings, credentials = applies
             owner = route.proxy if proxy else None
             host = owner.host if owner is not None else route.wire.host
             port = _route.port(owner) if owner is not None else route.wire.port
@@ -612,6 +685,8 @@ class HTTPTransport:
                 send,
                 proxy=proxy,
                 where=where,
+                credentials=credentials,
+                started=None if proxy else started,
             )
             response = current[0]
         return response

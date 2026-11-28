@@ -22,6 +22,25 @@ each of its prefixes; below they are named as written. An explicit argument of
     An explicit identity (``DOMAIN\\user`` or ``user@REALM``) for every host
     the lists allow. Both or neither; unset, the logon session's identity
     (SSPI) or the Kerberos credential cache is used.
+``SYSHTTP_NEGOTIATE_AUTOLOGON``
+    The hosts the logon identity (SSPI's current user, the Kerberos credential
+    cache) is released to, as a comma list like the two above. Unset: the
+    hosts the lists above name, but not ``*``: a ``*`` answers every host's
+    challenge and releases the logon identity to none of them. ``*`` here
+    releases it to every host a list names, and is logged as a weakening.
+``SYSHTTP_NEGOTIATE_INTRANET``
+    A boolean: also release the logon identity to a host a list names that
+    is intranet, a name with no dot or a loopback, link-local, RFC 1918 or
+    unique-local address. Off by default.
+``SYSHTTP_NEGOTIATE_NETRC``
+    A boolean (default on): a host a list names but the logon identity is not
+    released to, or for which the logon identity yields no token, uses the
+    ``login`` and ``password`` ``NETRC`` (else ``~/.netrc``) holds for that
+    exact host name. The file is only read; its ``default`` entry is never used.
+``SYSHTTP_NEGOTIATE_PREEMPTIVE``
+    A boolean: send the first ``Negotiate`` token with the first request to a
+    server that is answered and has an identity, without waiting for a ``401``.
+    Off by default.
 ``SYSHTTP_NEGOTIATE_PLAIN_HTTP``
     A boolean: also authenticate over plain http to a host that is not
     loopback. Off by default; on, each such host is logged as a weakening.
@@ -37,6 +56,9 @@ from __future__ import annotations
 
 import dataclasses
 import ipaddress
+import logging
+import netrc as _netrc
+import os as _os
 import typing as _ty
 
 from .env import HTTPEnv
@@ -46,15 +68,21 @@ __all__ = (
     "DEFAULT_MAX_LEGS",
     "DEFAULT_MAX_TOKEN",
     "NEGOTIATE",
+    "NEGOTIATE_AUTOLOGON",
+    "NEGOTIATE_INTRANET",
     "NEGOTIATE_MAX_LEGS",
     "NEGOTIATE_MAX_TOKEN",
+    "NEGOTIATE_NETRC",
     "NEGOTIATE_PASSWORD",
     "NEGOTIATE_PLAIN_HTTP",
+    "NEGOTIATE_PREEMPTIVE",
     "NEGOTIATE_USER",
     "PROXY_NEGOTIATE",
+    "Credentials",
     "Negotiate",
     "NegotiateSettings",
     "has_negotiate",
+    "is_intranet",
 )
 
 NEGOTIATE = "SYSHTTP_NEGOTIATE"
@@ -64,6 +92,13 @@ NEGOTIATE_PASSWORD = "SYSHTTP_NEGOTIATE_PASSWORD"
 NEGOTIATE_PLAIN_HTTP = "SYSHTTP_NEGOTIATE_PLAIN_HTTP"
 NEGOTIATE_MAX_LEGS = "SYSHTTP_NEGOTIATE_MAX_LEGS"
 NEGOTIATE_MAX_TOKEN = "SYSHTTP_NEGOTIATE_MAX_TOKEN"
+NEGOTIATE_AUTOLOGON = "SYSHTTP_NEGOTIATE_AUTOLOGON"
+NEGOTIATE_INTRANET = "SYSHTTP_NEGOTIATE_INTRANET"
+NEGOTIATE_NETRC = "SYSHTTP_NEGOTIATE_NETRC"
+NEGOTIATE_PREEMPTIVE = "SYSHTTP_NEGOTIATE_PREEMPTIVE"
+NETRC = "NETRC"
+
+_log = logging.getLogger("syshttp.negotiate")
 
 DEFAULT_MAX_LEGS = 5
 """Authenticated requests one handshake may send. NTLM takes two, Kerberos
@@ -117,6 +152,37 @@ def is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+_INTRANET_NETWORKS = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "127.0.0.0/8",
+        "fc00::/7",
+        "fe80::/10",
+        "::1/128",
+    )
+)
+
+
+def is_intranet(host: str) -> bool:
+    """Whether `host` is on the local network by its form: a name with no dot,
+    or a loopback, link-local, RFC 1918 or unique-local address. A name with a
+    dot is not, whatever it resolves to."""
+    host = host.strip().strip("[]").rstrip(".").lower()
+    if not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return "." not in host
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return any(address in net for net in _INTRANET_NETWORKS if net.version == address.version)
 
 
 def _canonical(host: str) -> str:
@@ -187,6 +253,24 @@ class NegotiateSettings:
     max_legs: int
     max_token: int
     explicit_credentials: bool
+    autologon: "tuple[str, ...] | None" = None
+    intranet: bool = False
+    netrc: bool = True
+    preemptive: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class Credentials:
+    """Whose identity answers a host's challenge: `source` is ``"explicit"``
+    (`username` and `password` given), ``"logon"`` (the logon session or
+    credential cache; no name or password here) or ``"netrc"``. `weakened`
+    says what released a logon identity to a host only ``*`` names, else
+    ``None``. The password is in no `repr()`."""
+
+    source: str
+    username: "str | None" = None
+    password: "str | None" = dataclasses.field(default=None, repr=False)
+    weakened: "str | None" = None
 
 
 class Negotiate:
@@ -196,7 +280,18 @@ class Negotiate:
     `hosts` and `proxies` are comma lists or iterables of host names
     (``*.suffix`` for a domain, ``*`` for all); `username` and `password` an
     explicit identity, both or neither; `plain_http` allows a host that is not
-    loopback over plain http; `max_legs` and `max_token` bound a handshake. An
+    loopback over plain http; `max_legs` and `max_token` bound a handshake.
+
+    The logon identity (SSPI's user, the credential cache) is released only to
+    a host in `autologon` (default: the names `hosts` or `proxies` lists, not
+    ``*``) and, with `intranet`, to an intranet host (:func:`is_intranet`);
+    `autologon="*"` releases it to every listed host and is logged as a
+    weakening. For another listed host, an identity of `username` and
+    `password` or, with `netrc` (default on), the ``NETRC`` file's entry for
+    that host answers; with none the challenge is not answered. `preemptive`
+    sends the first token with the first request instead of after a ``401``.
+
+    An
     argument left at `None` reads its variable (see the module), then the
     default, at each use. A caller's bad argument is `ValueError` or
     `TypeError`; a bad variable is `ConfigurationError` naming it.
@@ -214,8 +309,20 @@ class Negotiate:
         plain_http: "bool | None" = None,
         max_legs: "int | None" = None,
         max_token: "int | None" = None,
+        autologon: "str | _ty.Iterable[str] | None" = None,
+        intranet: "bool | None" = None,
+        netrc: "bool | None" = None,
+        preemptive: "bool | None" = None,
         env: "HTTPEnv | None" = None,
     ):
+        self._autologon = None if autologon is None else _patterns(autologon, "autologon", ValueError)
+        for name, flag in (("intranet", intranet), ("netrc", netrc), ("preemptive", preemptive)):
+            if flag is not None and not isinstance(flag, bool):
+                raise TypeError("%s is a bool" % name)
+        self._intranet = intranet
+        self._netrc = netrc
+        self._preemptive = preemptive
+        self._netrc_seen: "dict[str, tuple[object, _ty.Any]]" = {}
         self._hosts = None if hosts is None else _patterns(hosts, "hosts", ValueError)
         self._proxies = None if proxies is None else _patterns(proxies, "proxies", ValueError)
         if (username is None) != (password is None):
@@ -272,6 +379,19 @@ class Negotiate:
         found = self._env.find(setting)
         return () if found is None else _patterns(found[1], found[0], ConfigurationError)
 
+    def _flag(self, given: "bool | None", setting: str, default: bool) -> bool:
+        if given is not None:
+            return given
+        found = self._env.find(setting)
+        return _flag(found[1], found[0]) if found else default
+
+    def _autologon_setting(self) -> "tuple[str, ...] | None":
+        return (
+            self._listed(self._autologon, NEGOTIATE_AUTOLOGON)
+            if self._autologon is not None or self._env.find(NEGOTIATE_AUTOLOGON)
+            else None
+        )
+
     def settings(self) -> NegotiateSettings:
         """The policy as it reads now: the arguments, else the variables, else
         the defaults. `ConfigurationError` for a variable that cannot be used."""
@@ -293,6 +413,10 @@ class Negotiate:
             max_legs=legs,
             max_token=token,
             explicit_credentials=self._identity() is not None,
+            autologon=self._autologon_setting(),
+            intranet=self._flag(self._intranet, NEGOTIATE_INTRANET, False),
+            netrc=self._flag(self._netrc, NEGOTIATE_NETRC, True),
+            preemptive=self._flag(self._preemptive, NEGOTIATE_PREEMPTIVE, False),
         )
 
     def wants(self, host: str, *, proxy: bool = False) -> bool:
@@ -301,7 +425,70 @@ class Negotiate:
         settings = self.settings()
         return _matches(settings.proxies if proxy else settings.hosts, host)
 
-    def _context(self, host: str, protocol: str) -> _ty.Any:
+    def credentials(self, host: str, *, proxy: bool = False) -> "Credentials | None":
+        """Whose identity answers a challenge from `host` (a proxy's host when
+        `proxy`), or `None` when it is not answered: the lists do not name
+        the host, or they do and there is neither an explicit identity, a
+        host the logon identity may go to, nor a ``NETRC`` entry. In that order
+        of preference."""
+        settings = self.settings()
+        listed = settings.proxies if proxy else settings.hosts
+        if not _matches(listed, host):
+            return None
+        identity = self._identity()
+        if identity is not None:
+            return Credentials("explicit", *identity)
+        released = settings.autologon
+        if released is None:
+            released = tuple(item for item in listed if item != "*")
+        named = _matches(tuple(item for item in released if item != "*"), host)
+        if named or (settings.intranet and is_intranet(host)):
+            return Credentials("logon")
+        if _matches(released, host):
+            if self._autologon is not None:
+                cause = "the autologon argument"
+            else:
+                cause = self._variable(NEGOTIATE_AUTOLOGON)
+            return Credentials("logon", weakened="%s is '*'" % cause)
+        return self.netrc_credentials(host) if settings.netrc else None
+
+    def netrc_credentials(self, host: str) -> "Credentials | None":
+        """The ``login`` and ``password`` of the ``NETRC`` file's entry for
+        `host` (not its ``default`` entry), else `None`. The file is read,
+        never written; one that cannot be read or parsed is logged and
+        skipped."""
+        found = self._env.find(NETRC)
+        path = found[1] if found else _os.path.join(_os.path.expanduser("~"), ".netrc")
+        try:
+            stat = _os.stat(path)
+        except OSError:
+            if found is None and _os.name == "nt":
+                path = _os.path.join(_os.path.expanduser("~"), "_netrc")
+                try:
+                    stat = _os.stat(path)
+                except OSError:
+                    return None
+            else:
+                return None
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        cached = self._netrc_seen.get(path)
+        if cached is not None and cached[0] == stamp:
+            parsed = cached[1]
+        else:
+            try:
+                parsed = _netrc.netrc(path)
+            except (OSError, _netrc.NetrcParseError) as error:
+                _log.warning("the netrc file %s is not used (%s: %s)", path, type(error).__name__, error)
+                parsed = None
+            self._netrc_seen[path] = (stamp, parsed)
+        if parsed is None:
+            return None
+        entry = parsed.hosts.get(_canonical(host)) or parsed.hosts.get(host)
+        if not entry or not entry[0] or not entry[2]:
+            return None
+        return Credentials("netrc", entry[0], entry[2])
+
+    def _context(self, host: str, protocol: str, credentials: "Credentials | None" = None) -> _ty.Any:
         """A pyspnego client context for ``HTTP/<host>``, speaking `protocol`
         (``negotiate`` or ``ntlm``), asking for mutual authentication where the
         mechanism has it. Explicit credentials when set, else the logon
@@ -310,8 +497,12 @@ class Negotiate:
         if protocol not in _PROTOCOLS:
             raise ValueError("protocol is 'negotiate' or 'ntlm'")
         spnego = _spnego()
-        identity = self._identity()
-        username, password = identity if identity else (None, None)
+        if credentials is None:
+            credentials = self.credentials(host)
+        if credentials is not None and credentials.source != "logon":
+            username, password = credentials.username, credentials.password
+        else:
+            username = password = None
         try:
             return spnego.client(
                 username,

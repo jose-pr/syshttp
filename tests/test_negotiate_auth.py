@@ -380,7 +380,7 @@ class _Kerberos(Negotiate):
         self.contexts = []
         self.ticket = b"ticket"
 
-    def _context(self, host, protocol):
+    def _context(self, host, protocol, credentials=None):
         self.contexts.append((host, protocol, _Context(self.ticket)))
         return self.contexts[-1][2]
 
