@@ -4,7 +4,7 @@
 `https://` proxy or gateway.
 
 The server is a loopback HTTPS server that requires a client certificate from
-the test CA in tests/data (test material, never real credentials) and answers
+the test CA from tests/pki (test material, never real credentials) and answers
 with the client certificate's common name and the protocol version."""
 
 import os
@@ -22,7 +22,8 @@ from syshttp import tls as syshttp_tls
 from syshttp.client import HTTPClient
 from syshttp.exceptions import ConfigurationError, SysHTTPError
 
-DATA = Path(__file__).parent / "data"
+from pki import DATA  # noqa: E402
+
 CA = str(DATA / "ca.pem")
 
 

@@ -1,6 +1,6 @@
 """Loopback servers for the HTTP client, scripted at the byte level: an origin
 that records what it receives and answers from a script, a proxy, and the test
-certificate authority of tests/data. Nothing here leaves the loopback
+certificate authority of tests/pki. Nothing here leaves the loopback
 interface."""
 
 from __future__ import annotations
@@ -417,11 +417,11 @@ def refusing_port() -> int:
         return sock.getsockname()[1]
 
 
-DATA = pathlib.Path(__file__).parent / "data"
+from pki import DATA  # noqa: E402
 
 
 class Authority(typing.NamedTuple):
-    """The test certificate authority of tests/data and the server certificate
+    """The test certificate authority of tests/pki and the server certificate
     it signed, which names `localhost` and `127.0.0.1`."""
 
     ca_file: str

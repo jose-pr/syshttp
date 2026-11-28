@@ -2,7 +2,7 @@
 that asks for a client certificate gets one from the OS store, unless the
 caller turned that off to load a certificate of its own.
 
-The OS store is replaced by one test identity (tests/data, test material
+The OS store is replaced by one test identity (tests/pki, generated test material
 only), and the trust by the test CA, by wrapping ``sslcontext.system_context``;
 what syshttp asked for is what decides the handshake."""
 
@@ -19,7 +19,7 @@ from sslcontext.testing import software_identity
 
 from syshttp import tls as syshttp_tls
 
-DATA = Path(__file__).parent / "data"
+from pki import DATA  # noqa: E402
 
 
 class _WhoAmI(BaseHTTPRequestHandler):
