@@ -522,18 +522,29 @@ process using syshttp.
 class Negotiate:
     def __init__(self, hosts: str | Iterable[str] | None = None, proxies: str | Iterable[str] | None = None, *,
                  username: str | None = None, password: str | None = None, plain_http: bool | None = None,
-                 max_legs: int | None = None, max_token: int | None = None, env: HTTPEnv | None = None) -> None
+                 max_legs: int | None = None, max_token: int | None = None,
+                 autologon: str | Iterable[str] | None = None, intranet: bool | None = None,
+                 netrc: bool | None = None, preemptive: bool | None = None, env: HTTPEnv | None = None) -> None
     def settings(self) -> NegotiateSettings
-    def wants(self, host: str, *, proxy: bool = False) -> bool
+    def wants(self, host: str, *, proxy: bool = False) -> bool          # the lists name the host
+    def credentials(self, host: str, *, proxy: bool = False) -> Credentials | None   # and an identity may answer it
+    def netrc_credentials(self, host: str) -> Credentials | None
 
 @dataclass(frozen=True)
 class NegotiateSettings: hosts: tuple[str, ...]; proxies: tuple[str, ...]; plain_http: bool; max_legs: int; max_token: int; explicit_credentials: bool
+                        autologon: tuple[str, ...] | None; intranet: bool; netrc: bool; preemptive: bool
 
+@dataclass(frozen=True)
+class Credentials: source: str  # "explicit" | "logon" | "netrc"; username: str | None; password: str | None (not in repr); weakened: str | None
+
+def is_intranet(host: str) -> bool     # no dot, or loopback / link-local / RFC 1918 / unique-local
 def has_negotiate() -> bool
 DEFAULT_MAX_LEGS = 5; DEFAULT_MAX_TOKEN = 65536
 NEGOTIATE = "SYSHTTP_NEGOTIATE"; PROXY_NEGOTIATE = "SYSHTTP_PROXY_NEGOTIATE"
 NEGOTIATE_USER = "SYSHTTP_NEGOTIATE_USER"; NEGOTIATE_PASSWORD = "SYSHTTP_NEGOTIATE_PASSWORD"
 NEGOTIATE_PLAIN_HTTP = "SYSHTTP_NEGOTIATE_PLAIN_HTTP"
+NEGOTIATE_AUTOLOGON = "SYSHTTP_NEGOTIATE_AUTOLOGON"; NEGOTIATE_INTRANET = "SYSHTTP_NEGOTIATE_INTRANET"
+NEGOTIATE_NETRC = "SYSHTTP_NEGOTIATE_NETRC"; NEGOTIATE_PREEMPTIVE = "SYSHTTP_NEGOTIATE_PREEMPTIVE"
 NEGOTIATE_MAX_LEGS = "SYSHTTP_NEGOTIATE_MAX_LEGS"; NEGOTIATE_MAX_TOKEN = "SYSHTTP_NEGOTIATE_MAX_TOKEN"   # setting names
 ```
 
@@ -584,6 +595,42 @@ at the first handshake.
   identity, a line break in either part, `max_legs` below 1, a host that is not a
   name or pattern); a variable that cannot be used is `ConfigurationError`
   naming it, refused when the transport is made.
+- **Single sign-on.** The logon identity (SSPI's user, the Kerberos cache)
+  is released only to a host `autologon` (else `SYSHTTP_NEGOTIATE_AUTOLOGON`)
+  matches; unset, that is the names `hosts` or `proxies` hold, not `*`, so
+  `hosts="*"` answers every host's challenge and gives the logon identity to
+  none. `intranet=True` (else `SYSHTTP_NEGOTIATE_INTRANET`) adds the hosts
+  `is_intranet()` accepts: a name with no dot, or a loopback, link-local,
+  RFC 1918 or unique-local address; a dotted name never counts. `autologon="*"`
+  releases it to every listed host: `Credentials.weakened` says so and the
+  transport logs each such host once at WARNING under `syshttp.client` as
+  `weakened: the logon identity is released to ...`. `credentials(host)` picks,
+  in order: the explicit identity (every listed host), the logon identity
+  (an allowed host), the host's netrc entry, else `None` (the challenge is
+  returned, never answered). The netrc file is `NETRC` (read as a setting under
+  each prefix), else `~/.netrc` (`~/_netrc` on Windows); only read; only an
+  entry for that exact host name (never `default`); a file that cannot be
+  parsed is logged once and skipped; `netrc=False` (else
+  `SYSHTTP_NEGOTIATE_NETRC`, default on) turns it off. A login with a backslash
+  must be written `user@REALM`, as netrc treats a backslash as an escape. A
+  logon identity that makes no first token (no ticket) falls back to the netrc
+  entry when there is one. The netrc identity goes to pyspnego as an explicit
+  username and password; no `Basic` header is ever made from it.
+- **Preemptive.** `preemptive=True` (else `SYSHTTP_NEGOTIATE_PREEMPTIVE`, default
+  off) sends `Authorization: Negotiate <token>` with the first request to an
+  answered server that has an identity (proxies: no). A `401` carrying a
+  `Negotiate` token continues on the same connection from the same context (the
+  first leg counts toward `max_legs`), so a server that picks NTLM is answered
+  with the second and third message on one connection; a `401` with no token
+  starts the reactive exchange anew. A reply that is not a challenge is checked
+  for the server's closing token (`NegotiationError` when it does not complete
+  the exchange); one with none is a server that did not ask for authentication
+  and is returned. No first token when the request names an `Authorization`,
+  its body cannot be sent twice, the route is a gateway, plain http to a host
+  that is not loopback is not allowed, or the logon makes no token (the request
+  goes without, and a challenge is answered as usual). The `negotiate` extra
+  missing is `NegotiateUnavailableError` before anything is sent, for a host the
+  policy names.
 - **Plain http.** A handshake over `http:` (the server's scheme; for a proxy
   challenge the proxy URL's) to a host that is not `localhost`, `127.0.0.0/8` or
   `::1` is `NegotiationError` naming `SYSHTTP_NEGOTIATE_PLAIN_HTTP`, before any
@@ -890,6 +937,10 @@ def patched() -> tuple[str, ...]
 | `SYSHTTP_PROXY_NEGOTIATE` | the same for proxies, by the proxy's host | none |
 | `SYSHTTP_NEGOTIATE_USER` | the explicit identity's name, `DOMAIN\user` or `user@REALM` (with `_PASSWORD`) | the logon session or credential cache |
 | `SYSHTTP_NEGOTIATE_PASSWORD` | **secret**: the explicit identity's password | none |
+| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a weakening) | the names the two lists above hold, never `*` |
+| `SYSHTTP_NEGOTIATE_INTRANET` | boolean: also release the logon identity to a listed host with no dot in its name or a loopback, link-local, RFC 1918 or unique-local address | off |
+| `SYSHTTP_NEGOTIATE_NETRC` | boolean: a listed host the logon identity is not released to (or that yields no token) uses its `NETRC` (else `~/.netrc`) entry's login and password | on |
+| `SYSHTTP_NEGOTIATE_PREEMPTIVE` | boolean: send the first `Negotiate` token with the first request to an answered server, without waiting for a `401` | off |
 | `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | boolean: authenticate over plain http to a host that is not loopback (logged as a weakening) | off |
 | `SYSHTTP_NEGOTIATE_MAX_LEGS` | most authenticated requests of one handshake | 5 |
 | `SYSHTTP_NEGOTIATE_MAX_TOKEN` | most bytes of one token, sent or received | 65536 |
@@ -934,7 +985,8 @@ proxylib's own `PROXYLIB_IMPORTPATCH` and `PROXYLIB_AUTOPROXY`.
   session does: build one per identity, or pass `cookies=` a jar of its own.
 - Negotiate and NTLM send nothing until `SYSHTTP_NEGOTIATE` or
   `SYSHTTP_PROXY_NEGOTIATE` (or a `Negotiate(hosts=...)`) names the host: the
-  logon identity is released only to hosts you list, never to whatever
+  logon identity is released only to hosts you name (a `*` releases none: see
+  `SYSHTTP_NEGOTIATE_AUTOLOGON` and `_INTRANET`), never to whatever
   challenges. Over plain http, to anything but loopback, it needs
   `SYSHTTP_NEGOTIATE_PLAIN_HTTP` as well.
 - In a venv of the Windows ARM64 CPython 3.9 and 3.14 tested (cryptography

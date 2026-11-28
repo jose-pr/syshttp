@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Negotiate single sign-on. `Negotiate(preemptive=True)` (`SYSHTTP_NEGOTIATE_PREEMPTIVE`)
+  sends the first `Authorization: Negotiate` token with the first request to an answered
+  server, continues on the same connection when a `401` returns a token (an NTLM choice
+  included) and checks the server's closing token. The logon identity goes only to the
+  hosts `autologon` (`SYSHTTP_NEGOTIATE_AUTOLOGON`) allows, by default the names the
+  lists hold; `intranet=True` (`SYSHTTP_NEGOTIATE_INTRANET`) adds dotless names and
+  loopback, link-local, RFC 1918 and unique-local addresses; `autologon="*"` releases it
+  to every listed host and is logged as a weakening. A listed host without the logon
+  identity, or whose logon makes no token, uses its `NETRC` (else `~/.netrc`) entry
+  through the same provider (`netrc=False` / `SYSHTTP_NEGOTIATE_NETRC` turns it off).
+  New: `Negotiate.credentials()`, `Negotiate.netrc_credentials()`, `Credentials`,
+  `is_intranet()`.
+
+### Changed
+
+- A `*` in `SYSHTTP_NEGOTIATE` or `SYSHTTP_PROXY_NEGOTIATE` still answers every host's
+  challenge but no longer releases the logon identity to every host: name the hosts, or
+  set `SYSHTTP_NEGOTIATE_INTRANET`, or `SYSHTTP_NEGOTIATE_AUTOLOGON=*` (logged). An
+  explicit identity is unchanged.
+
 ## [0.1.1] - 2026-11-07
 
 ### Added

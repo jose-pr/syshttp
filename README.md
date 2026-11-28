@@ -63,7 +63,10 @@ it. Documentation: <https://jose-pr.github.io/syshttp/>.
   `WWW-Authenticate: Negotiate` or `NTLM`, and a `407` with `Proxy-Authenticate`
   (a `CONNECT` included), is answered leg after leg on the connection it came
   on: SSPI with the current Windows logon, Kerberos from the credential cache
-  where `gssapi` is installed, NTLM with a credential you give. Off until
+  where `gssapi` is installed, NTLM with a credential you give (or the host's
+  `~/.netrc` entry). The logon identity goes only to the hosts you name, never
+  to a `*`, unless you allow intranet hosts or every host; the first token can
+  go with the first request (`SYSHTTP_NEGOTIATE_PREEMPTIVE`). Off until
   `SYSHTTP_NEGOTIATE` or `SYSHTTP_PROXY_NEGOTIATE` names a host, and never over
   plain http to a host that is not loopback unless a setting says so
   (`pip install "syshttp[negotiate]"`).
@@ -177,6 +180,10 @@ full list is on the docs site:
 | `SYSHTTP_NEGOTIATE` | the servers whose Negotiate or NTLM challenge is answered: host names, `*.suffix`, `*` (default: none) |
 | `SYSHTTP_PROXY_NEGOTIATE` | the same for proxies, by the proxy's host |
 | `SYSHTTP_NEGOTIATE_USER`, `SYSHTTP_NEGOTIATE_PASSWORD` | an explicit identity (a secret) instead of the logon session or credential cache |
+| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a weakening) | the names the two lists above hold, never `*` |
+| `SYSHTTP_NEGOTIATE_INTRANET` | boolean: also release the logon identity to a listed host with no dot in its name or a loopback, link-local, RFC 1918 or unique-local address | off |
+| `SYSHTTP_NEGOTIATE_NETRC` | boolean: a listed host the logon identity is not released to (or that yields no token) uses its `NETRC` (else `~/.netrc`) entry's login and password | on |
+| `SYSHTTP_NEGOTIATE_PREEMPTIVE` | boolean: send the first `Negotiate` token with the first request to an answered server, without waiting for a `401` | off |
 | `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | also authenticate over plain http to a host that is not loopback (off; logged as a weakening) |
 | `SYSHTTP_NEGOTIATE_MAX_LEGS`, `SYSHTTP_NEGOTIATE_MAX_TOKEN` | the limits of one handshake (5 requests, 65536 bytes a token) |
 | `SYSHTTP_HOME` | the jar directory (default: the per-user state directory) |
