@@ -235,10 +235,16 @@ def test_a_missing_library_is_a_clear_error_before_the_request_is_sent(monkeypat
 # --- the logon identity goes only where it is allowed ------------------------------------
 
 
-def test_a_host_only_star_names_gets_no_logon_token(spnego, transport_for):
+def test_a_star_the_user_set_sends_the_logon_token_to_any_host(spnego, transport_for):
+    with Wire() as wire:
+        get(transport_for(Negotiate("*", preemptive=True)), wire.url + "/")
+    assert authorizations(wire) == ["Negotiate " + b64(b"first:logon")]
+
+
+def test_an_empty_allowlist_keeps_the_logon_token_from_a_star(spnego, transport_for):
     challenged = lambda r: response(401, {"WWW-Authenticate": "Negotiate"})  # noqa: E731
     with Wire(challenged) as wire:
-        assert get(transport_for(Negotiate("*", preemptive=True)), wire.url + "/").status == 401
+        assert get(transport_for(Negotiate("*", autologon=[], preemptive=True)), wire.url + "/").status == 401
     assert authorizations(wire) == [None] and spnego.calls == []
 
 
@@ -271,11 +277,11 @@ def test_the_intranet_option_releases_the_logon_identity_to_intranet_hosts_only(
     negotiate = Negotiate("*", intranet=True)
     assert negotiate.credentials("wiki").source == "logon"
     assert negotiate.credentials("10.0.0.5").source == "logon"
-    assert negotiate.credentials("www.example.com") is None
-    assert Negotiate("*").credentials("wiki") is None, "off by default"
+    assert negotiate.credentials("www.example.com").wildcard == "the hosts argument"
+    assert Negotiate("*", autologon=[], intranet=True).credentials("www.example.com") is None
 
 
-def test_the_allowlist_is_the_names_the_lists_hold_and_not_star():
+def test_the_allowlist_is_what_the_lists_hold():
     negotiate = Negotiate("wiki.example.com, *.corp.example, other.test")
     for host in ("wiki.example.com", "a.corp.example", "OTHER.test"):
         assert negotiate.credentials(host).source == "logon"
@@ -283,6 +289,10 @@ def test_the_allowlist_is_the_names_the_lists_hold_and_not_star():
     assert negotiate.credentials("elsewhere.example") is None
     assert Negotiate(proxies="gw.example").credentials("gw.example", proxy=True).source == "logon"
     assert Negotiate(proxies="gw.example").credentials("gw.example") is None
+    star = Negotiate("*").credentials("anywhere.example")
+    assert (star.source, star.wildcard) == ("logon", "the hosts argument"), "a * the user set releases it"
+    proxy = Negotiate(proxies="*").credentials("gw.example", proxy=True)
+    assert (proxy.source, proxy.wildcard) == ("logon", "the proxies argument")
 
 
 def test_an_allowlist_of_its_own_narrows_the_lists():
@@ -318,31 +328,35 @@ def test_an_explicit_identity_goes_to_every_listed_host(spnego, transport_for):
     assert spnego.calls[0][:2] == ("DOM\\ann", "pw")
 
 
-def test_allowing_every_host_the_logon_identity_is_explicit_and_logged(spnego, transport_for, caplog):
+def test_a_host_only_a_star_covers_is_logged_once_as_information(spnego, transport_for, caplog):
     negotiate = Negotiate("*", autologon="*", preemptive=True)
-    assert negotiate.credentials("anywhere.example").weakened
-    with Wire() as wire, caplog.at_level(logging.WARNING, logger="syshttp.client"):
+    assert negotiate.credentials("anywhere.example").wildcard == "the autologon argument"
+    with Wire() as wire, caplog.at_level(logging.INFO, logger="syshttp.client"):
         transport = transport_for(negotiate)
         get(transport, wire.url + "/")
         get(transport, wire.url + "/again")
     assert authorizations(wire) == ["Negotiate " + b64(b"first:logon")] * 2
-    weakened = [r.getMessage() for r in caplog.records if r.getMessage().startswith("weakened: the logon identity")]
-    assert len(weakened) == 1 and HOST in weakened[0] and "autologon" in weakened[0]
+    noted = [r for r in caplog.records if r.getMessage().startswith("the logon identity goes to")]
+    assert len(noted) == 1 and HOST in noted[0].getMessage() and "autologon" in noted[0].getMessage()
+    assert noted[0].levelno == logging.INFO
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
-def test_a_host_the_lists_name_is_not_a_weakening(spnego, transport_for, caplog):
-    with Wire() as wire, caplog.at_level(logging.WARNING, logger="syshttp.client"):
+def test_a_host_the_lists_name_is_not_logged(spnego, transport_for, caplog):
+    with Wire() as wire, caplog.at_level(logging.INFO, logger="syshttp.client"):
         get(transport_for(Negotiate(HOST, preemptive=True)), wire.url + "/")
-    assert not [r for r in caplog.records if "weakened" in r.getMessage()]
+    assert not [r for r in caplog.records if "logon identity" in r.getMessage()]
 
 
 def test_the_setting_that_allows_every_host_is_named_in_the_log(spnego, transport_for, caplog):
     env = HTTPEnv(
         environ={"SYSHTTP_NEGOTIATE": "*", "SYSHTTP_NEGOTIATE_AUTOLOGON": "*", "SYSHTTP_NEGOTIATE_PREEMPTIVE": "1"}
     )
-    with Wire() as wire, caplog.at_level(logging.WARNING, logger="syshttp.client"):
+    with Wire() as wire, caplog.at_level(logging.INFO, logger="syshttp.client"):
         get(transport_for(Negotiate(env=env), env=env), wire.url + "/")
     assert any("SYSHTTP_NEGOTIATE_AUTOLOGON" in r.getMessage() for r in caplog.records)
+    only = HTTPEnv(environ={"SYSHTTP_NEGOTIATE": "*"})
+    assert Negotiate(env=only).credentials("anywhere.example").wildcard == "SYSHTTP_NEGOTIATE"
 
 
 def test_a_reactive_challenge_is_answered_only_for_an_allowed_host(spnego, transport_for):
@@ -352,9 +366,9 @@ def test_a_reactive_challenge_is_answered_only_for_an_allowed_host(spnego, trans
         return proved()
 
     with Wire(script) as wire:
-        assert get(transport_for(Negotiate("*")), wire.url + "/").status == 401
+        assert get(transport_for(Negotiate("*", autologon=[])), wire.url + "/").status == 401
         assert spnego.calls == []
-        assert get(transport_for(Negotiate("*", intranet=True)), wire.url + "/").status == 200
+        assert get(transport_for(Negotiate("*", autologon=[], intranet=True)), wire.url + "/").status == 200
     assert spnego.calls[0][:2] == (None, None)
 
 
@@ -366,7 +380,7 @@ def test_a_host_the_logon_identity_is_not_released_to_uses_its_netrc_entry(spneg
         tmp_path, "machine %s login bob@CORP.EXAMPLE password s3cret\ndefault login x password y\n" % HOST
     )
     env = HTTPEnv(environ={"NETRC": str(path)})
-    negotiate = Negotiate("*", preemptive=True, env=env)
+    negotiate = Negotiate("*", autologon=[], preemptive=True, env=env)
     with Wire() as wire:
         get(transport_for(negotiate, env=env), wire.url + "/")
     assert spnego.calls[0][:2] == ("bob@CORP.EXAMPLE", "s3cret")
@@ -378,13 +392,13 @@ def test_a_host_the_logon_identity_is_not_released_to_uses_its_netrc_entry(spneg
 
 def test_the_default_entry_of_the_netrc_file_is_never_used(tmp_path):
     path = netrc_file(tmp_path, "default login x password y\n")
-    assert Negotiate("*", env=HTTPEnv(environ={"NETRC": str(path)})).credentials("host.example") is None
+    assert Negotiate("*", autologon=[], env=HTTPEnv(environ={"NETRC": str(path)})).credentials("host.example") is None
 
 
 def test_netrc_is_looked_up_in_the_home_directory_without_the_variable(home):
     (home / ".netrc").write_bytes(b"machine h.example login u password p\n")
     os.chmod(home / ".netrc", 0o600)
-    assert Negotiate("*", env=NOWHERE).credentials("h.example").username == "u"
+    assert Negotiate("*", autologon=[], env=NOWHERE).credentials("h.example").username == "u"
 
 
 def test_the_logon_identity_wins_where_it_is_allowed(tmp_path):
@@ -396,9 +410,9 @@ def test_the_logon_identity_wins_where_it_is_allowed(tmp_path):
 def test_netrc_can_be_turned_off(tmp_path):
     path = netrc_file(tmp_path, "machine h.example login u password p\n")
     env = HTTPEnv(environ={"NETRC": str(path)})
-    assert Negotiate("*", netrc=False, env=env).credentials("h.example") is None
+    assert Negotiate("*", autologon=[], netrc=False, env=env).credentials("h.example") is None
     off = HTTPEnv(environ={"NETRC": str(path), "SYSHTTP_NEGOTIATE_NETRC": "0"})
-    assert Negotiate("*", env=off).credentials("h.example") is None
+    assert Negotiate("*", autologon=[], env=off).credentials("h.example") is None
 
 
 def test_a_logon_that_makes_no_token_falls_back_to_the_netrc_entry(spnego, transport_for, tmp_path):
@@ -420,13 +434,13 @@ def test_a_challenge_is_answered_with_the_netrc_entry_too(spnego, transport_for,
     path = netrc_file(tmp_path, "machine %s login bob password pw\n" % HOST)
     env = HTTPEnv(environ={"NETRC": str(path)})
     with Wire(script) as wire:
-        assert get(transport_for(Negotiate("*", env=env), env=env), wire.url + "/").status == 200
+        assert get(transport_for(Negotiate("*", autologon=[], env=env), env=env), wire.url + "/").status == 200
     assert spnego.calls[0][:2] == ("bob", "pw")
 
 
 def test_a_netrc_file_that_cannot_be_parsed_is_logged_and_skipped(tmp_path, caplog):
     path = netrc_file(tmp_path, "machine\n")
-    negotiate = Negotiate("*", env=HTTPEnv(environ={"NETRC": str(path)}))
+    negotiate = Negotiate("*", autologon=[], env=HTTPEnv(environ={"NETRC": str(path)}))
     with caplog.at_level(logging.WARNING, logger="syshttp.negotiate"):
         assert negotiate.credentials("h.example") is None
         assert negotiate.credentials("h.example") is None
@@ -436,5 +450,5 @@ def test_a_netrc_file_that_cannot_be_parsed_is_logged_and_skipped(tmp_path, capl
 def test_the_netrc_file_is_only_read(tmp_path):
     path = netrc_file(tmp_path, "machine h.example login u password p\n")
     before = (path.read_bytes(), path.stat().st_mtime_ns)
-    Negotiate("*", env=HTTPEnv(environ={"NETRC": str(path)})).credentials("h.example")
+    Negotiate("*", autologon=[], env=HTTPEnv(environ={"NETRC": str(path)})).credentials("h.example")
     assert (path.read_bytes(), path.stat().st_mtime_ns) == before

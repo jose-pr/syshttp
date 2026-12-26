@@ -451,16 +451,16 @@ def test_plain_http_to_a_host_that_is_not_loopback_is_refused_before_a_token_is_
     assert len(proxy.requests) == 1 and negotiate.contexts == []
 
 
-def test_plain_http_allowed_by_the_setting_is_logged_as_a_weakening(transport_for, caplog):
+def test_plain_http_allowed_by_the_setting_is_logged_once_as_information(transport_for, caplog):
     negotiate = _Kerberos("backend.test", plain_http=True)
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.INFO):
         with Proxy(script=_kerberos_server(b"proof")) as proxy:
             transport = transport_for(Provider(proxy.url), negotiate=negotiate)
             assert get(transport, "http://backend.test/").status == 200
             assert get(transport, "http://backend.test/again").status == 200
-    weakened = [r for r in caplog.records if "weakened" in r.getMessage()]
-    assert len(weakened) == 1  # once for the host
-    assert "backend.test" in weakened[0].getMessage()
+    noted = [r for r in caplog.records if "over plain http" in r.getMessage()]
+    assert len(noted) == 1  # once for the host
+    assert "backend.test" in noted[0].getMessage() and noted[0].levelno == logging.INFO
     assert len(negotiate.contexts) == 2
 
 

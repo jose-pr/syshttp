@@ -535,7 +535,7 @@ class NegotiateSettings: hosts: tuple[str, ...]; proxies: tuple[str, ...]; plain
                         autologon: tuple[str, ...] | None; intranet: bool; netrc: bool; preemptive: bool
 
 @dataclass(frozen=True)
-class Credentials: source: str  # "explicit" | "logon" | "netrc"; username: str | None; password: str | None (not in repr); weakened: str | None
+class Credentials: source: str  # "explicit" | "logon" | "netrc"; username: str | None; password: str | None (not in repr); wildcard: str | None
 
 def is_intranet(host: str) -> bool     # no dot, or loopback / link-local / RFC 1918 / unique-local
 def has_negotiate() -> bool
@@ -597,14 +597,14 @@ at the first handshake.
   naming it, refused when the transport is made.
 - **Single sign-on.** The logon identity (SSPI's user, the Kerberos cache)
   is released only to a host `autologon` (else `SYSHTTP_NEGOTIATE_AUTOLOGON`)
-  matches; unset, that is the names `hosts` or `proxies` hold, not `*`, so
-  `hosts="*"` answers every host's challenge and gives the logon identity to
-  none. `intranet=True` (else `SYSHTTP_NEGOTIATE_INTRANET`) adds the hosts
+  matches; unset, that is what `hosts` or `proxies` hold, a `*` included, so
+  `hosts="*"` gives the logon identity to every host (`autologon=[]` or a
+  narrower list keeps it to fewer). `intranet=True` (else `SYSHTTP_NEGOTIATE_INTRANET`) adds the hosts
   `is_intranet()` accepts: a name with no dot, or a loopback, link-local,
-  RFC 1918 or unique-local address; a dotted name never counts. `autologon="*"`
-  releases it to every listed host: `Credentials.weakened` says so and the
-  transport logs each such host once at WARNING under `syshttp.client` as
-  `weakened: the logon identity is released to ...`. `credentials(host)` picks,
+  RFC 1918 or unique-local address; a dotted name never counts. A host that
+  gets it only through a `*`: `Credentials.wildcard` names the setting or
+  argument holding that `*`, and the transport logs the host once at INFO under
+  `syshttp.client` as `the logon identity goes to the server HOST: SETTING is '*'`. `credentials(host)` picks,
   in order: the explicit identity (every listed host), the logon identity
   (an allowed host), the host's netrc entry, else `None` (the challenge is
   returned, never answered). The netrc file is `NETRC` (read as a setting under
@@ -635,8 +635,8 @@ at the first handshake.
   challenge the proxy URL's) to a host that is not `localhost`, `127.0.0.0/8` or
   `::1` is `NegotiationError` naming `SYSHTTP_NEGOTIATE_PLAIN_HTTP`, before any
   token is made. `plain_http=True` (else the variable, a boolean) allows it;
-  each such server or proxy is then logged once per transport at WARNING, under
-  `syshttp.client`, as `weakened`. An `https:` server through a proxy is judged
+  each such server or proxy is then logged once per transport at INFO, under
+  `syshttp.client`. An `https:` server through a proxy is judged
   by its own scheme.
 - **Limits.** `max_legs` (default 5, `SYSHTTP_NEGOTIATE_MAX_LEGS`) is the most
   authenticated requests of one handshake: NTLM takes two, Kerberos one or two.
@@ -937,11 +937,11 @@ def patched() -> tuple[str, ...]
 | `SYSHTTP_PROXY_NEGOTIATE` | the same for proxies, by the proxy's host | none |
 | `SYSHTTP_NEGOTIATE_USER` | the explicit identity's name, `DOMAIN\user` or `user@REALM` (with `_PASSWORD`) | the logon session or credential cache |
 | `SYSHTTP_NEGOTIATE_PASSWORD` | **secret**: the explicit identity's password | none |
-| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a warning) | the names the two lists above hold, never `*` |
+| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*`; set it to narrow the lists | what the two lists above hold, a `*` included |
 | `SYSHTTP_NEGOTIATE_INTRANET` | boolean: also release the logon identity to a listed host with no dot in its name or a loopback, link-local, RFC 1918 or unique-local address | off |
 | `SYSHTTP_NEGOTIATE_NETRC` | boolean: a listed host the logon identity is not released to (or that yields no token) uses its `NETRC` (else `~/.netrc`) entry's login and password | on |
 | `SYSHTTP_NEGOTIATE_PREEMPTIVE` | boolean: send the first `Negotiate` token with the first request to an answered server, without waiting for a `401` | off |
-| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | boolean: authenticate over plain http to a host that is not loopback (logged as a warning) | off |
+| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | boolean: authenticate over plain http to a host that is not loopback (logged at INFO) | off |
 | `SYSHTTP_NEGOTIATE_MAX_LEGS` | most authenticated requests of one handshake | 5 |
 | `SYSHTTP_NEGOTIATE_MAX_TOKEN` | most bytes of one token, sent or received | 65536 |
 | `SYSHTTP_HOME` | the jar root | the per-user state directory |

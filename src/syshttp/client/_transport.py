@@ -327,8 +327,8 @@ class HTTPTransport:
             raise TypeError("negotiate is a syshttp.negotiate.Negotiate")
         self._negotiate = Negotiate(env=self._env) if negotiate is None else negotiate
         self._negotiate.settings()  # a variable that cannot be used is refused now
-        self._weakened: "set[tuple[str, str]]" = set()
-        self._weakened_lock = _threading.Lock()
+        self._noted: "set[tuple[str, str]]" = set()
+        self._noted_lock = _threading.Lock()
         self._tls = TLSChoice(self._env, ssl_context, proxy_ssl_context, verify)
         if proxymap is None:
             # Decided at every request; a malformed setting is refused now.
@@ -566,20 +566,20 @@ class HTTPTransport:
         return headers, made[0]
 
     def _note_logon(self, credentials: "Credentials", host: str, proxy: bool) -> None:
-        """Logs once for each host that the logon identity goes to a host only
-        ``*`` allows, as a warning."""
-        if credentials.weakened is None:
+        """Logs once, at INFO, each host the logon identity goes to only
+        because a ``*`` covers it."""
+        if credentials.wildcard is None:
             return
         key = ("logon-proxy" if proxy else "logon-server", host)
-        with self._weakened_lock:
-            first = key not in self._weakened
-            self._weakened.add(key)
+        with self._noted_lock:
+            first = key not in self._noted
+            self._noted.add(key)
         if first:
-            _log.warning(
-                "weakened: the logon identity is released to the %s %s (%s)",
+            _log.info(
+                "the logon identity goes to the %s %s: %s is '*'",
                 "proxy" if proxy else "server",
                 host,
-                credentials.weakened,
+                credentials.wildcard,
             )
 
     def _applies(self, route: _Route, names, payload: _Payload, response, proxy: bool):
@@ -613,8 +613,8 @@ class HTTPTransport:
 
     def _check_plain(self, settings: NegotiateSettings, host: str, scheme: str, proxy: bool) -> None:
         """Refuses a handshake over plain http to a host that is not loopback
-        unless `SYSHTTP_NEGOTIATE_PLAIN_HTTP` allows it, which is logged as a
-        warning once for each host."""
+        unless `SYSHTTP_NEGOTIATE_PLAIN_HTTP` allows it, which is logged once
+        for each host, at INFO."""
         if scheme != "http" or is_loopback(host):
             return
         if not settings.plain_http:
@@ -623,12 +623,12 @@ class HTTPTransport:
                 % ("proxy" if proxy else "server", host, self._env.name(NEGOTIATE_PLAIN_HTTP))
             )
         key = ("proxy" if proxy else "server", host)
-        with self._weakened_lock:
-            first = key not in self._weakened
-            self._weakened.add(key)
+        with self._noted_lock:
+            first = key not in self._noted
+            self._noted.add(key)
         if first:
-            _log.warning(
-                "weakened: Negotiate with the %s %s over plain http (%s is set): its tokens cross the network in clear text",
+            _log.info(
+                "Negotiate with the %s %s over plain http (%s is set): its tokens are not encrypted",
                 key[0],
                 host,
                 self._env.name(NEGOTIATE_PLAIN_HTTP),

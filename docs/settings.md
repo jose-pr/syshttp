@@ -20,11 +20,11 @@ read when they are needed, never at import.
 | `SYSHTTP_NEGOTIATE` | the servers whose `Negotiate` or `NTLM` challenge is answered: a comma list of host names, `*.suffix` for a domain, `*` for all; needs the `negotiate` extra | none |
 | `SYSHTTP_PROXY_NEGOTIATE` | the same for proxies, by the proxy's host | none |
 | `SYSHTTP_NEGOTIATE_USER`, `SYSHTTP_NEGOTIATE_PASSWORD` | an explicit identity (`DOMAIN\user` or `user@REALM`) for every allowed host; both or neither; the password is a secret | the logon session (SSPI) or the Kerberos credential cache |
-| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a warning) | the names the two lists above hold, never `*` |
+| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*`; set it to narrow the lists | what the two lists above hold, a `*` included |
 | `SYSHTTP_NEGOTIATE_INTRANET` | boolean: also release the logon identity to a listed host with no dot in its name or a loopback, link-local, RFC 1918 or unique-local address | off |
 | `SYSHTTP_NEGOTIATE_NETRC` | boolean: a listed host the logon identity is not released to (or that yields no token) uses its `NETRC` (else `~/.netrc`) entry's login and password | on |
 | `SYSHTTP_NEGOTIATE_PREEMPTIVE` | boolean: send the first `Negotiate` token with the first request to an answered server, without waiting for a `401` | off |
-| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | whether to authenticate over plain http to a host that is not loopback (boolean); each such host is logged as a warning | off |
+| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | whether to authenticate over plain http to a host that is not loopback (boolean); each such host is logged at INFO | off |
 | `SYSHTTP_NEGOTIATE_MAX_LEGS` | most authenticated requests of one handshake | 5 |
 | `SYSHTTP_NEGOTIATE_MAX_TOKEN` | most bytes of one token, sent or received | 65536 |
 | `SYSHTTP_HOME` | the directory of the cookie and token jars | the per-user state directory |
@@ -131,14 +131,15 @@ token and a `401` or `407` is the reply, as for any other client.
   it appears in no `repr()`, log line or message, and belongs in the
   environment or a secret store, never on a command line.
 - **Single sign-on.** The logon identity is released only to the hosts
-  `SYSHTTP_NEGOTIATE_AUTOLOGON` names, by default the names in
-  `SYSHTTP_NEGOTIATE` and `SYSHTTP_PROXY_NEGOTIATE` without `*`: a `*` answers
-  every host's challenge and gives the logon identity to none of them. With
+  `SYSHTTP_NEGOTIATE_AUTOLOGON` names, by default what `SYSHTTP_NEGOTIATE` and
+  `SYSHTTP_PROXY_NEGOTIATE` hold, so a `*` there gives it to every host; set
+  `SYSHTTP_NEGOTIATE_AUTOLOGON` to a narrower list (or empty) to keep it to
+  fewer hosts. With
   `SYSHTTP_NEGOTIATE_INTRANET=1` it also goes to a listed host that is intranet
   by its form (a name with no dot, a loopback, link-local, RFC 1918 or
   unique-local address); a name with a dot is never intranet because of where
-  it resolves. `SYSHTTP_NEGOTIATE_AUTOLOGON=*` releases it to every listed host
-  and each such host is logged once as `weakened`. For a listed host the logon
+  it resolves. Each host that gets it only through a `*` is logged once, at
+  INFO, under the `syshttp.client` logger. For a listed host the logon
   identity is not released to, and when the logon identity yields no token, the
   host's own entry in the `NETRC` file (else `~/.netrc`; read only, its
   `default` entry never used) is the identity, through the same provider; write
@@ -163,7 +164,7 @@ token and a `401` or `407` is the reply, as for any other client.
 - **Plain http.** A token crossing plain http is not tried for a host that is
   not loopback, and the request fails with `NegotiationError` naming
   `SYSHTTP_NEGOTIATE_PLAIN_HTTP`. Setting it to `1` allows it, and each such
-  host is logged once as `weakened` under the `syshttp.client` logger. An
+  host is logged once, at INFO, under the `syshttp.client` logger. An
   `https:` server is judged by its own scheme; a proxy by the proxy URL's.
 - **Limits and failures.** `SYSHTTP_NEGOTIATE_MAX_LEGS` bounds the
   authenticated requests of one handshake (NTLM takes two) and

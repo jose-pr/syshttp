@@ -263,14 +263,14 @@ class NegotiateSettings:
 class Credentials:
     """Whose identity answers a host's challenge: `source` is ``"explicit"``
     (`username` and `password` given), ``"logon"`` (the logon session or
-    credential cache; no name or password here) or ``"netrc"``. `weakened`
-    says what released a logon identity to a host only ``*`` names, else
-    ``None``. The password is in no `repr()`."""
+    credential cache; no name or password here) or ``"netrc"``. `wildcard`
+    names the setting whose ``*`` released the logon identity to a host no
+    list names, else ``None``. The password is in no `repr()`."""
 
     source: str
     username: "str | None" = None
     password: "str | None" = dataclasses.field(default=None, repr=False)
-    weakened: "str | None" = None
+    wildcard: "str | None" = None
 
 
 class Negotiate:
@@ -283,10 +283,9 @@ class Negotiate:
     loopback over plain http; `max_legs` and `max_token` bound a handshake.
 
     The logon identity (SSPI's user, the credential cache) is released only to
-    a host in `autologon` (default: the names `hosts` or `proxies` lists, not
-    ``*``) and, with `intranet`, to an intranet host (:func:`is_intranet`);
-    `autologon="*"` releases it to every listed host and is logged as a
-    warning. For another listed host, an identity of `username` and
+    a host in `autologon` (default: what `hosts` or `proxies` lists, a ``*``
+    included) and, with `intranet`, to an intranet host (:func:`is_intranet`);
+    a host only a ``*`` covers is logged once, at INFO. For another listed host, an identity of `username` and
     `password` or, with `netrc` (default on), the ``NETRC`` file's entry for
     that host answers; with none the challenge is not answered. `preemptive`
     sends the first token with the first request instead of after a ``401``.
@@ -440,16 +439,18 @@ class Negotiate:
             return Credentials("explicit", *identity)
         released = settings.autologon
         if released is None:
-            released = tuple(item for item in listed if item != "*")
+            released = listed
         named = _matches(tuple(item for item in released if item != "*"), host)
         if named or (settings.intranet and is_intranet(host)):
             return Credentials("logon")
         if _matches(released, host):
-            if self._autologon is not None:
-                cause = "the autologon argument"
+            if settings.autologon is not None:
+                cause = "the autologon argument" if self._autologon is not None else self._variable(NEGOTIATE_AUTOLOGON)
+            elif (self._proxies if proxy else self._hosts) is not None:
+                cause = "the proxies argument" if proxy else "the hosts argument"
             else:
-                cause = self._variable(NEGOTIATE_AUTOLOGON)
-            return Credentials("logon", weakened="%s is '*'" % cause)
+                cause = self._variable(PROXY_NEGOTIATE if proxy else NEGOTIATE)
+            return Credentials("logon", wildcard=cause)
         return self.netrc_credentials(host) if settings.netrc else None
 
     def netrc_credentials(self, host: str) -> "Credentials | None":
