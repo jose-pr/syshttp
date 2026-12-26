@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-26
+
+### Changed
+
+- A `*` in `SYSHTTP_NEGOTIATE` or `SYSHTTP_PROXY_NEGOTIATE` releases the logon identity to
+  every host again, as in 0.1.1, so the 0.1.2 entry below that says otherwise no longer
+  holds; `SYSHTTP_NEGOTIATE_AUTOLOGON` (`autologon=`) narrows it, and an empty one keeps
+  it from every host. A host that gets it only through a `*`, and a host allowed plain
+  http, are logged once at INFO, no longer as a warning. `Credentials.weakened` is now
+  `Credentials.wildcard`, naming the setting that holds the `*`.
+
 ## [0.1.2] - 2026-12-26
+
+Tagged, never published: its changes ship in 0.1.3.
 
 ### Added
 
