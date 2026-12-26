@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
-
-- A wait under `deadline` is never longer than the deadline: rounding could make it
-  longer by a fraction of a nanosecond.
-
 ## [0.1.2] - 2026-12-26
 
 ### Added
@@ -35,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   challenge but no longer releases the logon identity to every host: name the hosts, or
   set `SYSHTTP_NEGOTIATE_INTRANET`, or `SYSHTTP_NEGOTIATE_AUTOLOGON=*` (logged). An
   explicit identity is unchanged.
+
+### Fixed
+
+- A wait under `deadline` is never longer than the deadline: rounding could make it
+  longer by a fraction of a nanosecond.
 
 ## [0.1.1] - 2026-11-07
 
