@@ -27,7 +27,7 @@ each of its prefixes; below they are named as written. An explicit argument of
     cache) is released to, as a comma list like the two above. Unset: the
     hosts the lists above name, but not ``*``: a ``*`` answers every host's
     challenge and releases the logon identity to none of them. ``*`` here
-    releases it to every host a list names, and is logged as a weakening.
+    releases it to every host a list names, and is logged as a warning.
 ``SYSHTTP_NEGOTIATE_INTRANET``
     A boolean: also release the logon identity to a host a list names that
     is intranet, a name with no dot or a loopback, link-local, RFC 1918 or
@@ -43,7 +43,7 @@ each of its prefixes; below they are named as written. An explicit argument of
     Off by default.
 ``SYSHTTP_NEGOTIATE_PLAIN_HTTP``
     A boolean: also authenticate over plain http to a host that is not
-    loopback. Off by default; on, each such host is logged as a weakening.
+    loopback. Off by default; on, each such host is logged as a warning.
 ``SYSHTTP_NEGOTIATE_MAX_LEGS``
     Most authenticated requests of one handshake (default
     :data:`DEFAULT_MAX_LEGS`).
@@ -286,7 +286,7 @@ class Negotiate:
     a host in `autologon` (default: the names `hosts` or `proxies` lists, not
     ``*``) and, with `intranet`, to an intranet host (:func:`is_intranet`);
     `autologon="*"` releases it to every listed host and is logged as a
-    weakening. For another listed host, an identity of `username` and
+    warning. For another listed host, an identity of `username` and
     `password` or, with `netrc` (default on), the ``NETRC`` file's entry for
     that host answers; with none the challenge is not answered. `preemptive`
     sends the first token with the first request instead of after a ``401``.

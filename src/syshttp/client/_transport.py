@@ -567,7 +567,7 @@ class HTTPTransport:
 
     def _note_logon(self, credentials: "Credentials", host: str, proxy: bool) -> None:
         """Logs once for each host that the logon identity goes to a host only
-        ``*`` allows, as a weakening."""
+        ``*`` allows, as a warning."""
         if credentials.weakened is None:
             return
         key = ("logon-proxy" if proxy else "logon-server", host)
@@ -614,7 +614,7 @@ class HTTPTransport:
     def _check_plain(self, settings: NegotiateSettings, host: str, scheme: str, proxy: bool) -> None:
         """Refuses a handshake over plain http to a host that is not loopback
         unless `SYSHTTP_NEGOTIATE_PLAIN_HTTP` allows it, which is logged as a
-        weakening once for each host."""
+        warning once for each host."""
         if scheme != "http" or is_loopback(host):
             return
         if not settings.plain_http:

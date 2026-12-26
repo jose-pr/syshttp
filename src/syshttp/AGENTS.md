@@ -937,11 +937,11 @@ def patched() -> tuple[str, ...]
 | `SYSHTTP_PROXY_NEGOTIATE` | the same for proxies, by the proxy's host | none |
 | `SYSHTTP_NEGOTIATE_USER` | the explicit identity's name, `DOMAIN\user` or `user@REALM` (with `_PASSWORD`) | the logon session or credential cache |
 | `SYSHTTP_NEGOTIATE_PASSWORD` | **secret**: the explicit identity's password | none |
-| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a weakening) | the names the two lists above hold, never `*` |
+| `SYSHTTP_NEGOTIATE_AUTOLOGON` | the hosts the logon identity is released to: comma list, `*.suffix`, `*` (`*` is logged as a warning) | the names the two lists above hold, never `*` |
 | `SYSHTTP_NEGOTIATE_INTRANET` | boolean: also release the logon identity to a listed host with no dot in its name or a loopback, link-local, RFC 1918 or unique-local address | off |
 | `SYSHTTP_NEGOTIATE_NETRC` | boolean: a listed host the logon identity is not released to (or that yields no token) uses its `NETRC` (else `~/.netrc`) entry's login and password | on |
 | `SYSHTTP_NEGOTIATE_PREEMPTIVE` | boolean: send the first `Negotiate` token with the first request to an answered server, without waiting for a `401` | off |
-| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | boolean: authenticate over plain http to a host that is not loopback (logged as a weakening) | off |
+| `SYSHTTP_NEGOTIATE_PLAIN_HTTP` | boolean: authenticate over plain http to a host that is not loopback (logged as a warning) | off |
 | `SYSHTTP_NEGOTIATE_MAX_LEGS` | most authenticated requests of one handshake | 5 |
 | `SYSHTTP_NEGOTIATE_MAX_TOKEN` | most bytes of one token, sent or received | 65536 |
 | `SYSHTTP_HOME` | the jar root | the per-user state directory |

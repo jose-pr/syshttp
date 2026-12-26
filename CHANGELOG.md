@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   hosts `autologon` (`SYSHTTP_NEGOTIATE_AUTOLOGON`) allows, by default the names the
   lists hold; `intranet=True` (`SYSHTTP_NEGOTIATE_INTRANET`) adds dotless names and
   loopback, link-local, RFC 1918 and unique-local addresses; `autologon="*"` releases it
-  to every listed host and is logged as a weakening. A listed host without the logon
+  to every listed host and is logged as a warning. A listed host without the logon
   identity, or whose logon makes no token, uses its `NETRC` (else `~/.netrc`) entry
   through the same provider (`netrc=False` / `SYSHTTP_NEGOTIATE_NETRC` turns it off).
   New: `Negotiate.credentials()`, `Negotiate.netrc_credentials()`, `Credentials`,
