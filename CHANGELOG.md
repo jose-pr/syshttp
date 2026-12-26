@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
 ### Added
 
 - Negotiate single sign-on. `Negotiate(preemptive=True)` (`SYSHTTP_NEGOTIATE_PREEMPTIVE`)
@@ -393,6 +395,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   longer with the userinfo, query and fragment (`user:pass@`,
   `?access_token=`).
 
-[Unreleased]: https://github.com/jose-pr/syshttp/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/jose-pr/syshttp/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/jose-pr/syshttp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/jose-pr/syshttp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jose-pr/syshttp/releases/tag/v0.1.0
