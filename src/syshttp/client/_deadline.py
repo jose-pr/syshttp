@@ -34,7 +34,8 @@ class Deadline:
         left = self._at - _time.monotonic()
         if left <= 0:
             raise TimeoutError(f"the {self._seconds:g} s deadline of {self._what} passed")
-        return left
+        # `(now + s) - now` can round to just above `s`.
+        return min(left, self._seconds)
 
     def cap(self, timeout):
         """`timeout` (a number, `None` or a `(connect, read)` pair) with each

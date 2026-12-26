@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from syshttp.client import HTTPClient, HTTPResponse
+from syshttp.client import HTTPClient, HTTPResponse, _deadline
 from client_wire import Wire, response
 
 
@@ -155,6 +155,13 @@ def test_each_wait_is_capped_at_the_time_that_remains():
     assert 0 < connect <= 5 and 0 < read <= 5
     assert 0 < unlimited <= 5
     assert short == 2
+
+
+def test_the_time_that_remains_never_exceeds_the_deadline(monkeypatch):
+    now = 3.009125
+    assert (now + 5.0) - now > 5.0  # the rounding this is about
+    monkeypatch.setattr(_deadline._time, "monotonic", lambda: now)
+    assert _deadline.Deadline(5.0, "a request").check() == 5.0
 
 
 def test_a_chain_of_redirects_shares_one_deadline():
