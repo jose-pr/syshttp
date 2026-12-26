@@ -115,7 +115,7 @@ def get(transport, url, **kwargs):
 
 def netrc_file(tmp_path, text):
     path = tmp_path / "netrc"
-    path.write_text(text, encoding="utf-8", newline="\n")
+    path.write_bytes(text.encode("utf-8"))
     os.chmod(path, 0o600)
     return path
 
@@ -382,7 +382,7 @@ def test_the_default_entry_of_the_netrc_file_is_never_used(tmp_path):
 
 
 def test_netrc_is_looked_up_in_the_home_directory_without_the_variable(home):
-    (home / ".netrc").write_text("machine h.example login u password p\n", encoding="utf-8", newline="\n")
+    (home / ".netrc").write_bytes(b"machine h.example login u password p\n")
     os.chmod(home / ".netrc", 0o600)
     assert Negotiate("*", env=NOWHERE).credentials("h.example").username == "u"
 
