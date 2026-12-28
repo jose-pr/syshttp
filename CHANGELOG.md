@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `syshttp.tls.client_context(verify, bundle_variables=...)`: the context for a program's
+  own `verify` setting (the system's trust, a CA bundle, one named by an environment
+  variable, or a context of its own).
+- `syshttp.tls.trust_adapter(adapter, context)`: a `requests` adapter that verifies with
+  exactly that context, directly and through a proxy.
+
+### Changed
+
+- A CA bundle (`verify=<path>`, `CA_BUNDLE`, `new_os_context(cafile=...)`) is checked
+  without OpenSSL's strict X.509 rules on Python 3.13 and later too, as the system's trust
+  already was: a private CA whose certificates lack a key identifier works on every version.
+- `sslcontext` 2.1.4 or later is required.
+
 ## [0.1.3] - 2026-12-26
 
 ### Changed

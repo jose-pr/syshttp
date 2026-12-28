@@ -18,6 +18,8 @@ Public surface (the package's AGENTS.md documents each name):
   cookies.load_netscape / save_netscape / cookie_applies / set_cookie_specs
                                        — Netscape jars and curl's cookie rules
   tls.os_ssl_context / new_os_context  — the system's TLS client (sslcontext) as an SSLContext
+  tls.client_context / trust_adapter   — a program's own ``verify`` setting as a context, and a
+                                         ``requests`` adapter that verifies with it
   retry.TRANSIENT_STATUSES / retry_after — what counts as transient, Retry-After
   jar.FileCookieJar / FileTokenJar     — file-backed jars under SYSHTTP_HOME
   hooks                                — SYSHTTP_HOOKS_<KEY> URL hooks (a curl wrapper,
@@ -25,8 +27,8 @@ Public surface (the package's AGENTS.md documents each name):
   autopatch                            — SYSHTTP_IMPORTPATCH: requests, urllib, httpx, aiohttp,
                                          pip patched on import to route and verify the same way
 
-Nothing here imports ``requests``: only ``autopatch`` patches it, in a program
-that imports it. Importing ``syshttp`` itself loads neither proxylib nor the
+Nothing here imports ``requests``: ``autopatch`` patches it in a program that
+imports it, and ``tls.trust_adapter`` changes one adapter it is given. Importing ``syshttp`` itself loads neither proxylib nor the
 client.
 """
 

@@ -34,7 +34,7 @@ dependencies = [
     # The system's TLS client: the OS verifies certificates (through
     # truststore on Python 3.10+) and a server asking for a client certificate
     # gets one from the OS store, chosen as a browser would.
-    "sslcontext>=2.1.0,<3",
+    "sslcontext>=2.1.4,<3",
     # Patches requests, urllib, httpx, aiohttp and pip as they are imported, when
     # SYSHTTP_IMPORTPATCH asks for it (syshttp.autopatch, the entry points below).
     "importpatch>=0.2.1,<0.3",

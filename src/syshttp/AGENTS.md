@@ -24,8 +24,9 @@ adds a JavaScript engine for PAC scripts proxylib evaluates itself (Linux
 without libproxy); `negotiate` adds pyspnego for Negotiate and NTLM
 (`syshttp.negotiate`); `kerberos` adds `gssapi` to it for the Kerberos
 credential cache on Linux and macOS. The client needs nothing else: `requests` is no dependency
-of any feature; only `syshttp.autopatch` touches it, in a program that imports
-it, when `SYSHTTP_IMPORTPATCH` asks for it.
+of any feature; `syshttp.autopatch` patches it in a program that imports
+it, when `SYSHTTP_IMPORTPATCH` asks for it, and `syshttp.tls.trust_adapter`
+changes one adapter it is given.
 
 `syshttp.__version__` is the installed distribution's version.
 
@@ -825,6 +826,10 @@ def wrapper_environment(hook: Hook, url: str, entry: str, *, env=None) -> dict[s
 def new_os_context(cafile: str | None = None, capath: str | None = None, *,
                    client_certificates: bool = True) -> ssl.SSLContext
 def os_ssl_context() -> ssl.SSLContext
+def client_context(verify: bool | str | os.PathLike | ssl.SSLContext = True, *,
+                   bundle_variables: Iterable[str] = (),
+                   client_certificates: bool = True) -> ssl.SSLContext | None
+def trust_adapter(adapter: requests.adapters.HTTPAdapter, context: ssl.SSLContext) -> None
 OS_CONTEXT_MAX_AGE = 60
 TRANSIENT_STATUSES = (408, 429, 500, 502, 503, 504)
 def retry_after(headers: Iterable[tuple[str, str]], now: float | None = None) -> float | None
@@ -847,6 +852,20 @@ def retry_after(headers: Iterable[tuple[str, str]], now: float | None = None) ->
 - `os_ssl_context()` is shared for `OS_CONTEXT_MAX_AGE` seconds, because
   the clients that pool connections by context object (urllib3) would never
   reuse one otherwise. It is what `syshttp.client` verifies with by default.
+- `client_context(verify)` is for a program with a `verify` setting of its own.
+  `True`: the CA bundle the first set, non-empty variable of
+  `bundle_variables` names (none is read by default), else
+  `new_os_context(client_certificates=...)`. A path: that bundle, a file or an
+  OpenSSL hashed directory. A bundle is then the only trust. An `SSLContext`
+  is returned as it is, and `False` gives `None`. A bundle that does not exist
+  is `FileNotFoundError` with `filename` and the variable (or `verify`) in its
+  text; any other type is `TypeError`. Each call builds a context: keep it.
+- `trust_adapter(adapter, context)` makes one `requests` `HTTPAdapter`
+  (requests 2.32.3+) verify https origins with `context` alone, directly and
+  through a proxy; certifi and `REQUESTS_CA_BUNDLE` are not consulted. A
+  request sent with `verify=False` is not verified, and does not switch the
+  context's verification off for the others. Called again, the newer context
+  is used for new connections.
   Never load a client certificate into it; use
   `new_os_context(client_certificates=False)`.
 - `retry_after` reads a number of seconds (the digits `0-9` only) or an HTTP
