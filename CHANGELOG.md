@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `syshttp.cookies.cookie_may_be_set(cookie, url, stored)`: whether a response from `url` may
+  set, replace or delete a cookie, by the rule the client applies to `Secure` cookies and
+  plain http; `curl_paths=True` matches paths as curl does.
+
 ### Fixed
 
 - `load_netscape` ends rows at `\n` only, as documented: a lone `\r` no longer starts a new

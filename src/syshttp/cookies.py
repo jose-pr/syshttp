@@ -22,6 +22,7 @@ __all__ = (
     "HTTP_ONLY_PREFIX",
     "MAX_COOKIE_AGE",
     "cookie_applies",
+    "cookie_may_be_set",
     "domain_covers",
     "host_aliases",
     "load_netscape",
@@ -158,6 +159,43 @@ def cookie_applies(cookie: CookieSpec, url: str, now: Optional[float] = None) ->
         return False
     if cookie.expires and cookie.expires <= (time.time() if now is None else now):
         return False
+    return True
+
+
+def _curl_path_guards(secure_path: str, path: str) -> bool:
+    """curl's path comparison for a stored Secure cookie: the two agree over
+    the first segment of the stored path (all of it when it has one)."""
+    end = secure_path.find("/", 1)
+    if end < 0:
+        end = len(secure_path)
+    return path[:end] == secure_path[:end]
+
+
+def cookie_may_be_set(cookie: CookieSpec, url: str, stored: Iterable[CookieSpec], *, curl_paths: bool = False) -> bool:
+    """May a response from ``url`` set, replace or delete ``cookie``
+    (RFC 6265bis 5.7, "leave Secure cookies alone")? Over https, or from
+    localhost / a loopback address, always. Otherwise not when ``cookie`` is
+    ``Secure``, nor when a ``Secure`` cookie of ``stored`` has its name, a
+    domain that covers its domain or is covered by it, and a path its path
+    matches. ``curl_paths=True`` compares the paths as curl does, over the
+    first segment of the stored one, so ``/login`` guards ``/loginhelper``
+    too. Every row of ``stored`` counts: leave the expired ones out."""
+    parts = urlparse(url)
+    if parts.scheme == "https" or (parts.hostname or "").lower() in _SECURE_HOSTS:
+        return True
+    if cookie.secure:
+        return False
+    domain = cookie.domain.lstrip(".").lower()
+    guards = _curl_path_guards if curl_paths else _path_matches
+    for row in stored:
+        other = row.domain.lstrip(".").lower()
+        if (
+            row.secure
+            and row.name == cookie.name
+            and (other == domain or other.endswith("." + domain) or domain.endswith("." + other))
+            and guards(row.path, cookie.path)
+        ):
+            return False
     return True
 
 

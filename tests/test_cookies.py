@@ -8,7 +8,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
-from syshttp.cookies import CookieSpec, cookie_applies, load_netscape, save_netscape, set_cookie_specs
+from syshttp.cookies import (
+    CookieSpec,
+    cookie_applies,
+    cookie_may_be_set,
+    load_netscape,
+    save_netscape,
+    set_cookie_specs,
+)
 from syshttp.env import HTTPEnv
 from syshttp.jar import FileCookieJar
 from syshttp.retry import retry_after
@@ -179,6 +186,50 @@ def test_a_lone_cr_ends_no_row_and_cuts_off_the_rest_of_its_line(tmp_path):
     row = b"h.example\tFALSE\t/\tFALSE\t0\t"
     path.write_bytes(row + b"a\t1\r" + row + b"b\t2\n" + row + b"c\t3\r4\n\r" + row + b"d\t5\n" + row + b"e\t6\r\n")
     assert [(c.name, c.value) for c in load_netscape(path)] == [("a", "1"), ("c", "3"), ("e", "6")]
+
+
+# -- who may set a cookie over plain http -----------------------------------
+
+
+def _spec(path="/", domain="example.com", secure=False, name="s"):
+    return CookieSpec(domain, path, secure, None, name, "v")
+
+
+@pytest.mark.parametrize("url", ["https://example.com/", "http://localhost/", "http://127.0.0.1/", "http://[::1]/"])
+def test_a_secure_origin_may_set_anything(url):
+    assert cookie_may_be_set(_spec(secure=True), url, [_spec(secure=True)])
+
+
+@pytest.mark.parametrize("url", ["http://example.com/", "http://127.0.0.2/", "http://foo.localhost/"])
+def test_a_plain_origin_may_not_set_a_secure_cookie(url):
+    assert not cookie_may_be_set(_spec(secure=True), url, [])
+    assert cookie_may_be_set(_spec(), url, [])
+
+
+@pytest.mark.parametrize(
+    "stored, new, rfc, curl",
+    [
+        (dict(domain=".Example.COM"), dict(), False, False),
+        (dict(domain="sub.example.com"), dict(), False, False),
+        (dict(), dict(domain="sub.example.com"), False, False),
+        (dict(), dict(domain="xexample.com"), True, True),
+        (dict(), dict(name="S"), True, True),
+        (dict(path="/login"), dict(path="/login/en"), False, False),
+        (dict(path="/login"), dict(path="/loginhelper"), True, False),
+        (dict(path="/login"), dict(path="/"), True, True),
+        (dict(path="/a/b/c"), dict(path="/a/x"), True, False),
+        (dict(path="/ab"), dict(path="/a"), True, True),
+        (dict(path="/"), dict(path="/x"), False, False),
+    ],
+)
+def test_a_stored_secure_cookie_guards_its_name_domain_and_path(stored, new, rfc, curl):
+    rows = [_spec(secure=True, **stored)]
+    assert cookie_may_be_set(_spec(**new), "http://example.com/", rows) is rfc
+    assert cookie_may_be_set(_spec(**new), "http://example.com/", rows, curl_paths=True) is curl
+
+
+def test_a_stored_cookie_that_is_not_secure_guards_nothing():
+    assert cookie_may_be_set(_spec(), "http://example.com/", [_spec()])
 
 
 # -- the client -------------------------------------------------------------

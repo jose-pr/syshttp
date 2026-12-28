@@ -727,6 +727,8 @@ def cookie_applies(cookie: CookieSpec, url: str, now: float | None = None) -> bo
 def set_cookie_specs(values: Iterable[str], default_domain: str, now: float | None = None, *,
                      request_path: str = "/",
                      aliases: Mapping[str, str] | None = None) -> list[tuple[CookieSpec, bool]]
+def cookie_may_be_set(cookie: CookieSpec, url: str, stored: Iterable[CookieSpec], *,
+                      curl_paths: bool = False) -> bool
 def domain_covers(domain: str, host: str) -> bool
 def host_aliases(groups: Iterable[Iterable[str]]) -> dict[str, str]
 HTTP_ONLY_PREFIX = "#HttpOnly_"
@@ -764,6 +766,14 @@ MAX_COOKIE_AGE = 400 * 24 * 3600
     recognised, so a site there can set a `Domain` cookie for it.
   - A cookie with no `Path` gets the directory of `request_path` (the
     request's path; RFC 6265 section 5.1.4: `/app/login` is `/app`).
+- `cookie_may_be_set` says whether a response from `url` may set, replace or
+  delete `cookie` (`set_cookie_specs` does not judge the origin): always over
+  https or from localhost / a loopback address; otherwise not a `Secure`
+  cookie, nor one with the name of a `Secure` cookie in `stored` whose domain
+  (either containing the other) and path match (RFC 6265bis 5.7).
+  `curl_paths=True` matches paths as curl does, over the first segment of the
+  stored cookie's (`/login` guards `/loginhelper`); the client uses the RFC
+  path match. Expired rows of `stored` count: leave them out.
 - `FileCookieJar` keeps `HttpOnly` and the include-subdomains flag. A
   by-host file holds every cookie that applies to its host, one a host set
   for a parent domain (`Domain=example.com` from `www.example.com`) included.
