@@ -18,12 +18,15 @@ and :func:`trust_adapter` makes a ``requests`` adapter verify with it."""
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import ssl
 import time
 from typing import Any, Iterable, Optional, Union
 
 import sslcontext
+
+_log = logging.getLogger(__name__)
 
 __all__ = (
     "OS_CONTEXT_MAX_AGE",
@@ -47,10 +50,16 @@ def new_os_context(
     (they replace the OS store), else the system's (``sslcontext.system_context``).
     ``client_certificates=False`` never offers a certificate from the OS store:
     pass it before loading a client certificate of your own, which a store
-    certificate would otherwise replace."""
+    certificate would otherwise replace. None is offered either on a Python
+    whose built-in OpenSSL cannot be reached (uv's builds)."""
     if cafile or capath:
         return sslcontext.create_context(cafile=cafile, capath=capath)
-    return sslcontext.system_context(selector=None if client_certificates else False)
+    if client_certificates:
+        try:
+            return sslcontext.system_context()
+        except sslcontext.UnsupportedOpenSSLError as exc:
+            _log.debug("no client certificate from the OS store: %s", exc)
+    return sslcontext.system_context(selector=False)
 
 
 def os_ssl_context() -> "ssl.SSLContext":

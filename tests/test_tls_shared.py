@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 import requests
 import requests.adapters
+import sslcontext
 
 from syshttp import tls
 
@@ -216,3 +217,21 @@ def test_plain_http_is_left_alone():
     request = requests.Request("GET", "http://origin.invalid/").prepare()
     _, pool_kwargs = adapter.build_connection_pool_key_attributes(request, True)
     assert "ssl_context" not in pool_kwargs
+
+
+def test_a_hidden_openssl_costs_only_the_store_certificate(monkeypatch):
+    """On a Python whose built-in OpenSSL cannot be reached the default
+    context still verifies; it only offers no client certificate."""
+    real = sslcontext.system_context
+    asked = []
+
+    def system_context(*, selector=None):
+        asked.append(selector)
+        if selector is not False:
+            raise sslcontext.UnsupportedOpenSSLError("hidden")
+        return real(selector=False)
+
+    monkeypatch.setattr(sslcontext, "system_context", system_context)
+    context = tls.new_os_context()
+    assert asked == [None, False]
+    assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname

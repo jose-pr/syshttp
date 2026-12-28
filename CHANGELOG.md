@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   already was: a private CA whose certificates lack a key identifier works on every version.
 - `sslcontext` 2.1.4 or later is required.
 
+### Fixed
+
+- The default client works on a Python with OpenSSL built in and hidden (uv's builds), where
+  every HTTPS request failed with `AttributeError`. It offers no client certificate there.
+
 ## [0.1.3] - 2026-12-26
 
 ### Changed

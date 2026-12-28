@@ -847,8 +847,9 @@ def retry_after(headers: Iterable[tuple[str, str]], now: float | None = None) ->
   `AutoSelectCertificateForUrls` policy, the only candidate), or none.
   `client_certificates=False` never offers one: pass it before loading a
   certificate of your own, which a store certificate would otherwise
-  replace. With `cafile`/`capath` it is a plain `ssl` context trusting only
-  them, offering no store certificate.
+  replace. None is offered either on a Python whose built-in OpenSSL cannot be
+  reached (uv's builds). With `cafile`/`capath` it is a plain `ssl` context
+  trusting only them, offering no store certificate.
 - `os_ssl_context()` is shared for `OS_CONTEXT_MAX_AGE` seconds, because
   the clients that pool connections by context object (urllib3) would never
   reuse one otherwise. It is what `syshttp.client` verifies with by default.
