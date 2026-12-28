@@ -76,18 +76,17 @@ _UNSAFE_FIELD = re.compile(r"[\x00-\x1f\x7f]")
 
 def load_netscape(path: Path) -> List[CookieSpec]:
     """The rows of the Netscape cookie file ``path`` (``[]`` when it is
-    missing). Lines end at ``\\n`` only, one trailing ``\\r`` taken off, and a
-    row whose name or value holds a control character is skipped: other
-    characters ``str.splitlines`` honours (``\\x0b``, ``\\x0c``, ``\\x85``) are
-    part of a value, not the end of a row."""
+    missing). Lines end at ``\\n`` only and, as curl reads them, a ``\\r`` cuts
+    off the rest of its line. A row whose name or value holds a control
+    character is skipped: other characters ``str.splitlines`` honours
+    (``\\x0b``, ``\\x0c``, ``\\x85``) are part of a value, not the end of a row."""
     try:
-        text = read_text(path)
+        text = read_text(path, newline="")
     except FileNotFoundError:
         return []
     cookies: List[CookieSpec] = []
     for line in text.split("\n"):
-        if line.endswith("\r"):
-            line = line[:-1]
+        line = line.split("\r", 1)[0]
         # Only the leading blanks go: a trailing tab separates an empty value.
         line = line.lstrip(" ")
         # curl writes an HttpOnly cookie's domain as `#HttpOnly_<domain>`; any

@@ -735,10 +735,10 @@ MAX_COOKIE_AGE = 400 * 24 * 3600
 
 - `load_netscape` returns `[]` for a missing file, reads `#HttpOnly_` rows,
   keeps a row whose value is empty and treats an unreadable expiry as a
-  session cookie. Lines end at `\n` only (one trailing `\r` is taken off), so
-  a character `str.splitlines()` ends a line at (`\x0b`, `\x0c`, `\x85`)
-  cannot start a row inside a value; a row whose name or value holds a control
-  character is skipped. `save_netscape` writes `#HttpOnly_` rows as curl does,
+  session cookie. Lines end at `\n` only and a `\r` cuts off the rest of its
+  line, as curl reads a jar, so a character `str.splitlines()` ends a line at
+  (a lone `\r`, `\x0b`, `\x0c`, `\x85`) cannot start a row inside a value; a
+  row whose name or value holds a control character is skipped. `save_netscape` writes `#HttpOnly_` rows as curl does,
   and writes no row with a control character or a tab in a field.
 - `cookie_applies` decides as curl does: the domain (a subdomain only with a
   leading dot or the include-subdomains flag, and an IP only matches

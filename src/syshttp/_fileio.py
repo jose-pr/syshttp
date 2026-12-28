@@ -6,6 +6,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from typing import Optional
 
 #: ``os.replace`` onto a file another handle has open fails with
 #: ``PermissionError`` on Windows until that handle closes, which a reader
@@ -32,12 +33,14 @@ def _make_directories(directory: Path) -> None:
             pass
 
 
-def read_text(path: Path) -> str:
-    """The UTF-8 text of ``path`` (undecodable bytes dropped). On Windows a
-    file being replaced refuses to open for an instant: that is retried."""
+def read_text(path: Path, *, newline: Optional[str] = None) -> str:
+    """The UTF-8 text of ``path`` (undecodable bytes dropped), line ends read
+    as ``open``'s ``newline`` says (``""``: as they are). On Windows a file
+    being replaced refuses to open for an instant: that is retried."""
     for attempt in range(_REPLACE_TRIES):
         try:
-            return Path(path).read_text(encoding="utf-8", errors="ignore")
+            with open(path, encoding="utf-8", errors="ignore", newline=newline) as handle:
+                return handle.read()
         except PermissionError:
             if attempt == _REPLACE_TRIES - 1:
                 raise

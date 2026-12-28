@@ -171,6 +171,16 @@ def test_save_netscape_accepts_specs_directly(tmp_path):
     assert load_netscape(path) == [CookieSpec("h", "/", False, None, "a", "1")]
 
 
+# -- line ends --------------------------------------------------------------
+
+
+def test_a_lone_cr_ends_no_row_and_cuts_off_the_rest_of_its_line(tmp_path):
+    path = tmp_path / "jar.txt"
+    row = b"h.example\tFALSE\t/\tFALSE\t0\t"
+    path.write_bytes(row + b"a\t1\r" + row + b"b\t2\n" + row + b"c\t3\r4\n\r" + row + b"d\t5\n" + row + b"e\t6\r\n")
+    assert [(c.name, c.value) for c in load_netscape(path)] == [("a", "1"), ("c", "3"), ("e", "6")]
+
+
 # -- the client -------------------------------------------------------------
 
 

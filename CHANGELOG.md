@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `load_netscape` ends rows at `\n` only, as documented: a lone `\r` no longer starts a new
+  row, and what follows it on its line is ignored, as curl does.
+
 ## [0.1.4] - 2026-12-28
 
 ### Added
