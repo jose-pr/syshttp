@@ -2,6 +2,8 @@
 the request's scheme (lowercase first), then the system (stubbed off here),
 then DIRECT. No network."""
 
+import types
+
 import proxylib
 import pytest
 
@@ -40,6 +42,41 @@ def test_all_proxy_is_the_fallback_and_a_scheme_without_one_is_direct():
 def test_lowercase_wins_over_uppercase():
     environ = {"https_proxy": "http://lower:9", "HTTPS_PROXY": "http://upper:8"}
     assert _urls("https://example.com/", environ) == ["http://lower:9"]
+
+
+def _on(monkeypatch, name):
+    """``syshttp.proxy`` sees ``name`` as ``os.name``."""
+    monkeypatch.setattr(agent_proxy, "os", types.SimpleNamespace(name=name))
+
+
+def test_curl_variables_leave_the_upper_case_http_proxy_alone_off_windows(monkeypatch):
+    _on(monkeypatch, "posix")
+    monkeypatch.setattr(agent_proxy, "system_map", lambda: proxylib.SimpleProxyMap("PROXY sys.example:8080"))
+    upper = {"HTTP_PROXY": "http://upper:1"}
+    assert _urls("http://example.com/", upper) == ["http://upper:1"], "the default reads it"
+    assert _urls("http://example.com/", upper, curl_variables=True) == [None], "nor is the system asked"
+    assert _urls("https://example.com/", upper, curl_variables=True) == [None]
+    for other in ("http_proxy", "ALL_PROXY", "all_proxy"):
+        environ = dict(upper, **{other: "http://other:2"})
+        assert _urls("http://example.com/", environ, curl_variables=True) == ["http://other:2"], other
+    environ = dict(upper, HTTPS_PROXY="http://tls:3")
+    assert _urls("https://example.com/", environ, curl_variables=True) == ["http://tls:3"]
+
+
+def test_curl_variables_read_a_prefixed_http_proxy_and_keep_the_system_from_the_plain_one(monkeypatch):
+    _on(monkeypatch, "posix")
+    monkeypatch.setattr(agent_proxy, "system_map", lambda: proxylib.SimpleProxyMap("PROXY sys.example:8080"))
+    environ = {"SYSHTTP_PREFIX": "APP_", "APP_HTTP_PROXY": "http://own:1", "HTTP_PROXY": "http://cgi:2"}
+    assert _urls("http://example.com/", environ, curl_variables=True) == ["http://own:1"]
+    del environ["APP_HTTP_PROXY"]
+    # A system lookup that reads the process's variables would hand it back.
+    assert _urls("http://example.com/", environ, curl_variables=True) == [None]
+
+
+def test_curl_variables_change_nothing_on_windows(monkeypatch):
+    _on(monkeypatch, "nt")
+    environ = {"HTTP_PROXY": "http://upper:1"}
+    assert _urls("http://example.com/", environ, curl_variables=True) == ["http://upper:1"]
 
 
 def test_noproxy_replaces_the_variables_own_no_proxy():

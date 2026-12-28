@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `syshttp.cookies.cookie_may_be_set(cookie, url, stored)`: whether a response from `url` may
   set, replace or delete a cookie, by the rule the client applies to `Secure` cookies and
   plain http; `curl_paths=True` matches paths as curl does.
+- `syshttp.proxy.proxy_map(..., curl_variables=True)`: the proxy variables as curl reads
+  them, which never includes the upper-case `HTTP_PROXY` outside Windows.
 
 ### Fixed
 

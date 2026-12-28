@@ -93,7 +93,7 @@ map (`ProxyMapAdapter`, `ProxyMapHandler`, `ProxyTransport`, `ProxySession`).
 
 ```python
 def proxy_map(proxy: str | None = None, noproxy: str | None = None, proxy_user: str | None = None,
-              *, env=None) -> proxylib.ProxyMap
+              *, env=None, curl_variables: bool = False) -> proxylib.ProxyMap
 def configured_proxy(*, env=None) -> proxylib.Proxy | None
 def system_map() -> proxylib.ProxyMap | None
 def system_proxy_enabled(*, env=None) -> bool
@@ -126,6 +126,11 @@ DEFAULT_AUTH_HEADER = "Proxy-Authorization"; MACHINE_AUTH_VAR = "HTTP_PROXY_AUTH
   replaces `NO_PROXY`, the variables' own included; listing `<-loopback>`
   turns proxylib's implicit loopback bypass off, as curl has none. `proxy_user` (`-U user:password`) becomes the
   credential of whichever proxy answers.
+- `curl_variables=True` (for a curl front end) reads the `*_PROXY` variables as
+  curl does: except on Windows, the variable named exactly `HTTP_PROXY` is not
+  used (a CGI server sets it from a request's `Proxy` header); `http_proxy`
+  and prefixed names are. It still counts as a variable being set, so the
+  system's configuration is not consulted.
 - A malformed `SYSHTTP_PROXY`, `SYSHTTP_PROXY_TYPE` or `SYSHTTP_PROXY_AUTH_HEADER`
   raises `ConfigurationError` (proxylib's `ProxyParseError` for a URL) at
   lookup, only when `SYSHTTP_PROXY` is set (the header name only when

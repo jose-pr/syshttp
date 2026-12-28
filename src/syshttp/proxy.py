@@ -35,6 +35,7 @@ through one proxy only (urllib, a curl command line) takes it through
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
@@ -206,6 +207,11 @@ def _proxy_environ(env: HTTPEnv) -> Dict[str, str]:
     return found
 
 
+def _without_http_proxy(env: HTTPEnv) -> HTTPEnv:
+    """``env`` without the variable named exactly ``HTTP_PROXY``."""
+    return HTTPEnv(env.prefixes, {name: value for name, value in env.environ.items() if name != "HTTP_PROXY"})
+
+
 class _Quiet:
     """The system's map with its failures as "no opinion": a configuration
     that cannot be read or run is DIRECT, never a failed request."""
@@ -270,11 +276,19 @@ class _Credential:
 class _SettingsMap:
     """:func:`proxy_map`'s map: the settings read again at every lookup."""
 
-    def __init__(self, proxy: Optional[str], noproxy: Optional[str], proxy_user: Optional[str], env: Any) -> None:
+    def __init__(
+        self,
+        proxy: Optional[str],
+        noproxy: Optional[str],
+        proxy_user: Optional[str],
+        env: Any,
+        curl_variables: bool = False,
+    ) -> None:
         self.proxy = proxy
         self.noproxy = noproxy
         self.proxy_user = proxy_user
         self.env = env
+        self.curl_variables = curl_variables
 
     def __repr__(self) -> str:
         return "proxy_map(%s)" % ("proxy=%r" % Proxy.parse(self.proxy).url if self.proxy else "")
@@ -288,7 +302,12 @@ class _SettingsMap:
             return proxylib.SimpleProxyMap(configured)
         environ = _proxy_environ(env)
         machine: Any = None
-        if environ or not system_proxy_enabled(env=env):
+        decided = bool(environ) or not system_proxy_enabled(env=env)
+        if self.curl_variables and os.name != "nt" and env.environ.get("HTTP_PROXY"):
+            # curl does not read it here (a CGI request's Proxy header sets it),
+            # and the system's lookup must not read it either.
+            environ, decided = _proxy_environ(_without_http_proxy(env)), True
+        if decided:
             # Its variables alone decide, as urllib.request.getproxies() has it;
             # --noproxy replaces NO_PROXY in the variables' own map too.
             no_proxy = env.get("no_proxy", "NO_PROXY")
@@ -325,6 +344,7 @@ def proxy_map(
     proxy_user: Optional[str] = None,
     *,
     env: Optional[HTTPEnv] = None,
+    curl_variables: bool = False,
 ) -> Any:
     """syshttp's routing as a proxylib ``ProxyMap`` (``proxylib.lookup(m,
     url)`` reads it; every proxylib integration takes it). The settings are
@@ -337,5 +357,10 @@ def proxy_map(
     replaces ``NO_PROXY``. ``proxy_user`` (``-U user:password``) becomes the
     credential of whichever proxy answers, replacing the configured one. A
     malformed setting raises ``ValueError`` at lookup, only when it would be
-    used."""
-    return _SettingsMap(proxy, noproxy, proxy_user, env)
+    used.
+
+    ``curl_variables=True`` reads the ``*_PROXY`` variables as curl does: not
+    on Windows, the variable named exactly ``HTTP_PROXY`` is not used (a CGI
+    server sets it from a request's ``Proxy`` header). It still counts as a
+    variable being set, so the system's configuration is not consulted."""
+    return _SettingsMap(proxy, noproxy, proxy_user, env, curl_variables)
