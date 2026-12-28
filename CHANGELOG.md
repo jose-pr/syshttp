@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-28
+
 ### Added
 
 - `syshttp.tls.client_context(verify, bundle_variables=...)`: the context for a program's
