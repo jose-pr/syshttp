@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   plain http; `curl_paths=True` matches paths as curl does.
 - `syshttp.proxy.proxy_map(..., curl_variables=True)`: the proxy variables as curl reads
   them, which never includes the upper-case `HTTP_PROXY` outside Windows.
+- `syshttp.cookies.save_netscape(..., header=...)`: the comment lines written before the
+  rows; the default is unchanged.
 
 ### Fixed
 

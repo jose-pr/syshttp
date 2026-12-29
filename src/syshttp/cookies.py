@@ -406,11 +406,14 @@ def domain_covers(domain: str, host: str) -> bool:
     return h == bare or (d.startswith(".") and h.endswith("." + bare))
 
 
-def save_netscape(session_cookies: "Iterable[CookieLike]", path: Path) -> None:
+def save_netscape(
+    session_cookies: "Iterable[CookieLike]", path: Path, *, header: str = "# Netscape HTTP Cookie File\n"
+) -> None:
     """Writes ``session_cookies`` to ``path`` as a Netscape cookie file, owner
     only and replaced whole. A cookie with no name, or with a control character
-    or a tab in a field, is not written: it would split its row."""
-    lines = ["# Netscape HTTP Cookie File\n"]
+    or a tab in a field, is not written: it would split its row. ``header`` is
+    written as given before the rows: comment or empty lines, each ended."""
+    lines = [header]
     for cookie in session_cookies:
         domain = getattr(cookie, "domain", "") or ""
         flag = "TRUE" if domain.startswith(".") or getattr(cookie, "subdomains", False) else "FALSE"

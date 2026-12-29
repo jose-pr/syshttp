@@ -727,7 +727,8 @@ class CookieJar(Protocol); class TokenJar(Protocol)   # __getitem__, __setitem__
 @dataclass(frozen=True)
 class CookieSpec: domain: str; path: str; secure: bool; expires: int | None; name: str; value: str; http_only: bool = False; subdomains: bool = False
 def load_netscape(path: Path) -> list[CookieSpec]
-def save_netscape(session_cookies: Iterable[CookieLike], path: Path) -> None
+def save_netscape(session_cookies: Iterable[CookieLike], path: Path, *,
+                  header: str = "# Netscape HTTP Cookie File\n") -> None
 def cookie_applies(cookie: CookieSpec, url: str, now: float | None = None) -> bool
 def set_cookie_specs(values: Iterable[str], default_domain: str, now: float | None = None, *,
                      request_path: str = "/",
@@ -746,7 +747,9 @@ MAX_COOKIE_AGE = 400 * 24 * 3600
   line, as curl reads a jar, so a character `str.splitlines()` ends a line at
   (a lone `\r`, `\x0b`, `\x0c`, `\x85`) cannot start a row inside a value; a
   row whose name or value holds a control character is skipped. `save_netscape` writes `#HttpOnly_` rows as curl does,
-  and writes no row with a control character or a tab in a field.
+  and writes no row with a control character or a tab in a field. `header` is
+  written as given before the rows (comment or empty lines, each ending in a
+  newline), for a file that names its writer as curl's does.
 - `cookie_applies` decides as curl does: the domain (a subdomain only with a
   leading dot or the include-subdomains flag, and an IP only matches
   itself), the RFC 6265 path match, `Secure` only over https or to loopback,

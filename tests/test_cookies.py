@@ -178,6 +178,16 @@ def test_save_netscape_accepts_specs_directly(tmp_path):
     assert load_netscape(path) == [CookieSpec("h", "/", False, None, "a", "1")]
 
 
+def test_save_netscape_writes_the_header_given(tmp_path):
+    path = tmp_path / "jar.txt"
+    rows = [CookieSpec("h", "/", False, None, "a", "1")]
+    save_netscape(rows, path, header="# mine\n\n")
+    assert path.read_bytes() == b"# mine\n\nh\tFALSE\t/\tFALSE\t0\ta\t1\n"
+    assert load_netscape(path) == rows
+    save_netscape([], path)
+    assert path.read_bytes() == b"# Netscape HTTP Cookie File\n"
+
+
 # -- line ends --------------------------------------------------------------
 
 
